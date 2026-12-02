@@ -41,7 +41,7 @@
         { "name": "AUTH_LIMIT", "namespace_id": "7411", "simple": { "limit": 20, "period": 60 } },
         { "name": "API_LIMIT", "namespace_id": "7412", "simple": { "limit": 120, "period": 60 } }
       ],
-      "d1_databases": [{ "binding": "DB", "database_name": "idp-staging", "database_id": "LOCAL_ONLY_REPLACE_AT_DEPLOY", "migrations_dir": "migrations" }]
+      "d1_databases": [{ "binding": "DB", "database_name": "idp-staging", "database_id": "58e2884c-527b-4af3-8adb-90938854f4f6", "migrations_dir": "migrations" }]
     }
   }
 }
