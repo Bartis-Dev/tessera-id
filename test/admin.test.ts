@@ -50,7 +50,7 @@ it("every POST without Origin is 403, wrong origin too", async () => {
   const u = await seedUser({ username: "bob" });
   const paths = ["/admin/users", `/admin/users/${u}/edit`, `/admin/users/${u}/disable`, `/admin/users/${u}/enable`, `/admin/users/${u}/delete`,
     `/admin/users/${u}/groups`, `/admin/users/${u}/link`, `/admin/users/${u}/passkeys/x/delete`, "/admin/groups", "/admin/groups/x/rename",
-    "/admin/groups/x/members", "/admin/groups/x/delete", "/admin/clients", "/admin/clients/x/rotate", "/admin/clients/x/delete", "/admin/api-keys", "/admin/api-keys/x/delete"];
+    "/admin/groups/x/members", "/admin/groups/x/delete", "/admin/clients", "/admin/clients/x/edit", "/admin/clients/x/rotate", "/admin/clients/x/delete", "/admin/api-keys", "/admin/api-keys/x/delete"];
   for (const p of paths) {
     expect((await post(p, { name: "x" }, { origin: null })).status, p).toBe(403);
     expect((await post(p, { name: "x" }, { origin: "https://evil.test" })).status, p).toBe(403);
@@ -177,8 +177,14 @@ it("membership replace from the user page and the group page; group delete casca
     env.DB.prepare("INSERT INTO client_groups (client_id, group_id) VALUES ('cc', ?1)").bind(g1),
   ]);
   expect((await post(`/admin/groups/${g1}/delete`, {})).status).toBe(400);
-  await post(`/admin/groups/${g1}/delete`, { confirm: "1" });
-  expect(await count("SELECT COUNT(*) AS n FROM client_groups")).toBe(0);
+  const refused = await post(`/admin/groups/${g1}/delete`, { confirm: "1" });
+  expect(refused.status).toBe(409);
+  expect(await refused.text()).toContain("This group still restricts applications: c. Remove it from those applications first.");
+  expect(await count("SELECT COUNT(*) AS n FROM client_groups")).toBe(1);
+  expect(await count("SELECT COUNT(*) AS n FROM groups WHERE id = ?1", g1)).toBe(1);
+  await env.DB.prepare("DELETE FROM client_groups").run();
+  expect((await post(`/admin/groups/${g1}/delete`, { confirm: "1" })).status).toBe(303);
+  expect(await count("SELECT COUNT(*) AS n FROM groups WHERE id = ?1", g1)).toBe(0);
 });
 
 it("login link: shown once on the POST, valid TTLs only, works", async () => {
@@ -230,4 +236,61 @@ it("escapes user-provided strings", async () => {
     expect(t, p).not.toContain("<img src=x");
   }
   expect(await (await get("/admin/clients")).text()).toContain("&lt;script&gt;");
+});
+
+it("client group labels: empty means all users, hint on the forms", async () => {
+  const g = await seedGroup("team");
+  await post("/admin/clients", { name: "Open", redirect_uris: "https://a.test/cb" });
+  await post("/admin/clients", { name: "Closed", redirect_uris: "https://b.test/cb", g });
+  const t = await (await get("/admin/clients")).text();
+  expect(t).toContain("<td>All users</td>");
+  expect(t).not.toContain("denied");
+  expect(t).toContain("<td>team</td>");
+  const hint = "No group selected: every user can sign in to this application.";
+  expect(t).toContain(hint);
+  const id = (await env.DB.prepare("SELECT id FROM clients WHERE name = 'Open'").first<{ id: string }>())!.id;
+  expect(await (await get(`/admin/clients/${id}/edit`)).text()).toContain(hint);
+});
+
+it("client edit updates URIs and groups; invalid input changes nothing; secret untouched", async () => {
+  const g1 = await seedGroup("g1");
+  const g2 = await seedGroup("g2");
+  await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb", g: g1 });
+  const before = (await env.DB.prepare("SELECT id, secret_hash FROM clients").first<{ id: string; secret_hash: string }>())!;
+  const editPage = await (await get(`/admin/clients/${before.id}/edit`)).text();
+  expect(editPage).toContain("https://a.test/cb");
+  expect(editPage).toContain(`value="${g1}" checked`);
+  expect(editPage).not.toContain(before.secret_hash);
+  const r = await post(`/admin/clients/${before.id}/edit`, { name: "App2", redirect_uris: "https://b.test/cb\nhttp://localhost:1/x", g: g2 });
+  expect(r.status).toBe(303);
+  const row = (await env.DB.prepare("SELECT name, redirect_uris, secret_hash FROM clients").first<{ name: string; redirect_uris: string; secret_hash: string }>())!;
+  expect(row.name).toBe("App2");
+  expect(JSON.parse(row.redirect_uris)).toEqual(["https://b.test/cb", "http://localhost:1/x"]);
+  expect(row.secret_hash).toBe(before.secret_hash);
+  expect((await env.DB.prepare("SELECT group_id FROM client_groups").all()).results).toEqual([{ group_id: g2 }]);
+  expect((await post(`/admin/clients/${before.id}/edit`, { name: "Bad", redirect_uris: "http://evil.com", g: g1 })).status).toBe(400);
+  const after = (await env.DB.prepare("SELECT name, redirect_uris FROM clients").first<{ name: string; redirect_uris: string }>())!;
+  expect(after.name).toBe("App2");
+  expect(after.redirect_uris).toBe(row.redirect_uris);
+  expect((await env.DB.prepare("SELECT group_id FROM client_groups").all()).results).toEqual([{ group_id: g2 }]);
+  expect((await post("/admin/clients/nope/edit", { name: "x", redirect_uris: "https://a.test/" })).status).toBe(404);
+});
+
+it("non-admin and stale-passkey POSTs change nothing", async () => {
+  const victim = await seedUser({ username: "victim" });
+  const n = await seedUser({ username: "plain" });
+  const r = await post(`/admin/users/${victim}/delete`, { confirm: "1" }, { cookie: await signedInCookie(n) });
+  expect(r.status).toBe(403);
+  const c = (await createSession(env, admin, true)).split(";")[0];
+  await env.DB.prepare("UPDATE sessions SET passkey_at = ?1 WHERE id_hash = ?2").bind(now() - 901, await sha256(c.split("=")[1])).run();
+  const s = await post(`/admin/users/${victim}/delete`, { confirm: "1" }, { cookie: c });
+  expect(s.status).toBe(302);
+  expect(s.headers.get("location")).toContain("/signin");
+  expect(await count("SELECT COUNT(*) AS n FROM users WHERE id = ?1", victim)).toBe(1);
+});
+
+it("oversized admin POST is 413 with no-store", async () => {
+  const r = await post("/admin/groups", { name: "x".repeat(20000) });
+  expect(r.status).toBe(413);
+  expect(r.headers.get("cache-control")).toBe("no-store");
 });

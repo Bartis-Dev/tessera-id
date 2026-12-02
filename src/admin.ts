@@ -62,7 +62,7 @@ function wrap(method: string, re: RegExp, h: Handler): Route {
       try {
         form = await readForm(req);
       } catch (e) {
-        if (e instanceof Response) return e;
+        if (e instanceof Response) return noStore(e);
         throw e;
       }
     }
@@ -298,11 +298,23 @@ async function groupMembers(c: C) {
 
 async function groupDelete(c: C) {
   if (c.form.get("confirm") !== "1") return bad("Please confirm the deletion.");
+  const used = (await c.env.DB.prepare("SELECT c.name FROM client_groups cg JOIN clients c ON c.id = cg.client_id WHERE cg.group_id = ?1 ORDER BY c.name").bind(c.m[0]).all<{ name: string }>()).results;
+  // Deleting would cascade away the restriction and open those applications to every user.
+  if (used.length) return bad(`This group still restricts applications: ${used.map((u) => u.name).join(", ")}. Remove it from those applications first.`, 409);
   const r = await c.env.DB.prepare("DELETE FROM groups WHERE id = ?1").bind(c.m[0]).run();
   return r.meta.changes ? done("/admin/groups", "deleted") : bad("Group not found", 404);
 }
 
 // ---- clients ----
+
+const clientForm = (name: string, uris: string, gs: { id: string; label: string; on: boolean }[]) =>
+  `${field("Name", text("name", name, 'required maxlength="64"'))}
+${field("Redirect URIs (one per line, https or http://localhost)", `<textarea name="redirect_uris" rows="4" required>${esc(uris)}</textarea>`)}
+<div class="field">Allowed groups${gs.length ? checks("g", gs) : '<span class="muted">No groups yet.</span>'}<span>No group selected: every user can sign in to this application.</span></div>`;
+
+const clientGroupRows = async (env: Env, clientId: string) =>
+  (await env.DB.prepare("SELECT g.id, g.name AS label, cg.client_id IS NOT NULL AS on_ FROM groups g LEFT JOIN client_groups cg ON cg.group_id = g.id AND cg.client_id = ?1 ORDER BY g.name")
+    .bind(clientId).all<{ id: string; label: string; on_: number }>()).results.map((g) => ({ ...g, on: !!g.on_ }));
 
 async function clientsList(c: C) {
   const { results } = await c.env.DB.prepare(
@@ -316,14 +328,38 @@ async function clientsList(c: C) {
       uris = JSON.parse(k.redirect_uris);
     } catch {}
     const base = `/admin/clients/${enc(k.id)}`;
-    return `<tr><td>${esc(k.name)}<br><span class="muted">${esc(k.id)}</span></td><td>${uris.map(esc).join("<br>")}</td><td>${esc(k.groups ?? "All users denied (no groups)")}</td>
-<td class="actions"><form class="inline" method="post" action="${base}/rotate">${confirmBox}${btn("Rotate secret")}</form><form class="inline" method="post" action="${base}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`;
+    return `<tr><td>${esc(k.name)}<br><span class="muted">${esc(k.id)}</span></td><td>${uris.map(esc).join("<br>")}</td><td>${esc(k.groups ?? "All users")}</td>
+<td class="actions"><a href="${base}/edit">Edit</a><form class="inline" method="post" action="${base}/rotate">${confirmBox}${btn("Rotate secret")}</form><form class="inline" method="post" action="${base}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`;
   }).join("");
   return page(c, "Clients", `<h1>Clients</h1>${flash(c)}
 <div class="table-wrap"><table><thead><tr><th>Client</th><th>Redirect URIs</th><th>Allowed groups</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">No clients yet.</td></tr>'}</tbody></table></div>
-<section class="card"><h2>Create client</h2><form class="stack" method="post" action="/admin/clients">${field("Name", text("name", "", 'required maxlength="64"'))}
-${field("Redirect URIs (one per line, https or http://localhost)", '<textarea name="redirect_uris" rows="4" required></textarea>')}
-<div class="field">Allowed groups${gs.length ? checks("g", gs) : '<span class="muted">No groups yet.</span>'}</div>${btn("Create client", "btn-primary")}</form></section>`);
+<section class="card"><h2>Create client</h2><form class="stack" method="post" action="/admin/clients">${clientForm("", "", gs)}${btn("Create client", "btn-primary")}</form></section>`);
+}
+
+async function clientEditPage(c: C) {
+  const k = await c.env.DB.prepare("SELECT name, redirect_uris FROM clients WHERE id = ?1").bind(c.m[0]).first<{ name: string; redirect_uris: string }>();
+  if (!k) return bad("Client not found", 404);
+  let uris: string[] = [];
+  try {
+    uris = JSON.parse(k.redirect_uris);
+  } catch {}
+  return page(c, "Edit client", `<h1>Edit ${esc(k.name)}</h1><p class="muted">Client id: ${esc(c.m[0])}</p>
+<section class="card"><form class="stack" method="post" action="/admin/clients/${enc(c.m[0])}/edit">${clientForm(k.name, uris.join("\n"), await clientGroupRows(c.env, c.m[0]))}${btn("Save", "btn-primary")}</form></section>`);
+}
+
+async function clientEdit(c: C) {
+  const [id] = c.m;
+  const name = (c.form.get("name") ?? "").trim();
+  if (name.length < 1 || name.length > 64) return bad("The name must be 1 to 64 characters.");
+  const uris = parseRedirectUris(c.form.get("redirect_uris") ?? "");
+  if (typeof uris === "string") return bad(uris);
+  if (!(await c.env.DB.prepare("SELECT 1 FROM clients WHERE id = ?1").bind(id).first())) return bad("Client not found", 404);
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE clients SET name = ?2, redirect_uris = ?3 WHERE id = ?1").bind(id, name, JSON.stringify(uris)),
+    c.env.DB.prepare("DELETE FROM client_groups WHERE client_id = ?1").bind(id),
+    ...[...new Set(c.form.getAll("g"))].map((g) => c.env.DB.prepare("INSERT INTO client_groups (client_id, group_id) SELECT ?1, id FROM groups WHERE id = ?2").bind(id, g)),
+  ]);
+  return done("/admin/clients", "saved");
 }
 
 async function clientCreate(c: C) {
@@ -398,6 +434,8 @@ export const adminRoutes: Route[] = [
   wrap("POST", new RegExp(`^/admin/groups/${S}/delete$`), groupDelete),
   wrap("GET", /^\/admin\/clients$/, clientsList),
   wrap("POST", /^\/admin\/clients$/, clientCreate),
+  wrap("GET", new RegExp(`^/admin/clients/${S}/edit$`), clientEditPage),
+  wrap("POST", new RegExp(`^/admin/clients/${S}/edit$`), clientEdit),
   wrap("POST", new RegExp(`^/admin/clients/${S}/rotate$`), clientRotate),
   wrap("POST", new RegExp(`^/admin/clients/${S}/delete$`), clientDelete),
   wrap("GET", /^\/admin\/api-keys$/, keysList),
