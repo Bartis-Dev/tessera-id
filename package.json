@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "copy-browser": "node -e \"require('fs').copyFileSync('node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js','public/webauthn.umd.js')\"",
     "types": "wrangler types",
-    "test:scripts": "node --test test/import.test.mjs"
+    "test:scripts": "node --test test/import.test.mjs",
+    "e2e": "node e2e/run.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "14.1.0",
@@ -18,6 +19,7 @@
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.23.0",
     "@simplewebauthn/browser": "14.0.0",
+    "playwright-core": "1.65.1",
     "typescript": "5.9.3",
     "vitest": "4.1.12",
     "wrangler": "4.170.0"

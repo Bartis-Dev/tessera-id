@@ -33,7 +33,8 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
   "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
+  // Not no-referrer: Chrome then sends "Origin: null" on same-origin form POSTs and the CSRF check rejects every form. same-origin sends no referrer cross-origin.
+  "Referrer-Policy": "same-origin",
 };
 
 export function withSecurityHeaders(res: Response): Response {

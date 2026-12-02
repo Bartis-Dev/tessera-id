@@ -1,0 +1,97 @@
+# idp
+
+A small passkey-only OpenID Connect provider for `id.bartis.dev`, running as one Cloudflare Worker with D1. It replaces Pocket ID so that sign-in for LabExtend and filer2 does not depend on a single server. Design and decisions: [superpowers/specs/2026-12-02-idp-design.md](superpowers/specs/2026-12-02-idp-design.md).
+
+Scope in one line: authorization code flow with mandatory PKCE (S256) for confidential clients, WebAuthn passkeys, users, groups, clients restricted to groups, single-use login links, and the subset of the Pocket ID admin API that filer2 calls. Everything else is intentionally missing (passwords, refresh tokens, consent, dynamic registration).
+
+## Architecture
+
+- One Worker (`src/index.ts`, plain `fetch` router, no framework), TypeScript, `jose` for JWTs, `@simplewebauthn/server` for WebAuthn.
+- D1 (`DB`) holds everything; schema only via `migrations/`. Secrets at rest (sessions, codes, tokens, API keys, client secrets, login links) are SHA-256 hashes.
+- Static assets (`public/`: CSS, the passkey script, the bundled `@simplewebauthn/browser`) are served through the `ASSETS` binding. The CSP allows no inline script.
+- A cron every 10 minutes deletes expired rows. Rate limits use the Workers rate-limit bindings (`AUTH_LIMIT`, `API_LIMIT`).
+
+| Route | Purpose |
+|---|---|
+| `GET /.well-known/openid-configuration`, `GET /.well-known/jwks.json` | Discovery and signing keys |
+| `GET /authorize`, `POST /token`, `GET\|POST /userinfo` | OIDC |
+| `GET /signin`, `POST /webauthn/login/{options,verify}` | Passkey sign-in |
+| `GET /account`, `POST /webauthn/register/{options,verify}`, `POST /account/passkeys/{id}/{rename,delete}`, `POST /signout` | Own passkeys |
+| `GET\|POST /lc/{token}` | Login link: GET confirms, POST consumes (scanners cannot burn it) |
+| `/admin/...` | Admin UI (needs a passkey sign-in no older than 15 min) |
+| `/api/...` | Pocket ID compatible subset for filer2, header `X-API-KEY` |
+
+## Local development and tests
+
+```sh
+npm ci
+npm run typecheck
+npm test              # vitest inside workerd, D1 migrations applied automatically
+npm run test:scripts  # node --test: the Pocket ID import script
+npm run e2e           # manual, needs Go and a local Chrome
+```
+
+`npm run e2e` (`e2e/run.mjs`) applies the migrations to a separate local D1 (`.wrangler/e2e-state`), seeds a user, group, clients, session, login link and API key, starts `wrangler dev` on `http://localhost:8787` (with `ISSUER`, `ORIGIN`, `RP_ID` overridden by `--var`), then runs:
+
+1. `e2e/e2e_test.go`: `go-oidc` + `oauth2` (PKCE, nonce, `groups`, `email`, `name`, single-use code) and filer2's `pocketid` client against `/api`.
+2. `e2e/browser.mjs`: Chrome with a CDP virtual authenticator registers a passkey from a login link, signs out, signs in with the passkey and runs `/authorize`. Screenshots go to `e2e/screenshots/` (gitignored).
+
+It writes a throwaway `.dev.vars` (test key) and removes it afterwards. CI does not run e2e.
+
+## Configuration
+
+Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_ID` (`id.bartis.dev`), `RP_NAME`.
+
+Secrets (Worker secrets, never in git):
+
+- `SIGNING_KEY`: RSA-2048 private JWK with a `kid`. Generate it to stdout and pipe it straight into the secret (the value never touches the chat or a file):
+
+  ```sh
+  node -e 'import("jose").then(async j=>{const {privateKey}=await j.generateKeyPair("RS256",{extractable:true,modulusLength:2048});const k=await j.exportJWK(privateKey);k.kid=Date.now().toString(36);k.alg="RS256";k.use="sig";console.log(JSON.stringify(k))})' | npx wrangler secret put SIGNING_KEY
+  ```
+
+  Store a copy in the password manager as `signing-key`, by piping the same command into your password manager CLI instead (or into `bws secret create`), never into a file in the repo.
+- `SIGNING_KEY_NEXT` (optional): a second key that is published in the JWKS but not used for signing yet.
+
+Key rotation:
+
+1. Generate a new key (same command, different `kid`) and `wrangler secret put SIGNING_KEY_NEXT`. The JWKS now contains both keys; wait until clients have refreshed their JWKS (go-oidc re-fetches on an unknown `kid`, other clients cache for a while; one hour is the token lifetime, so wait at least that).
+2. Move the new key to `SIGNING_KEY` (`wrangler secret put SIGNING_KEY`), then `wrangler secret delete SIGNING_KEY_NEXT`. Tokens signed with the old key expire within an hour.
+3. Update `signing-key` in the password manager.
+
+## Deploy
+
+```sh
+npx wrangler d1 create idp --jurisdiction eu      # copy database_id into wrangler.jsonc
+npx wrangler d1 migrations apply idp --remote
+# set SIGNING_KEY (see above)
+npx wrangler deploy
+```
+
+The route for `id.bartis.dev` is commented out in `wrangler.jsonc` until cutover (see below). A deployed Worker without the route has no public URL (`workers_dev` is off), which is intended for the test phase on a temporary domain.
+
+## Import, cutover and rollback
+
+1. Copy Pocket ID's SQLite file from the volume on the Docker host (v2.19.2 schema; the spike notes in the spec list what was checked).
+2. `node scripts/import-pocketid.mjs pocket-id.db out.sql`, then `npx wrangler d1 execute idp --remote --file out.sql`. IDs are kept (so `sub` stays), passkeys keep working (sign counters start at 0). Imported clients get an unusable random secret.
+3. Test on a temporary domain with a fresh passkey and a test client (passkeys of the real domain do not work there); run the Go flow against it.
+4. Cutover: enable the custom-domain route in `wrangler.jsonc`, `wrangler deploy` (this replaces the DNS-only A record of `id.bartis.dev`). In the admin UI rotate the secret of every imported client, put the new secrets into LabExtend's swarm secret and filer2's config, create a new API key for filer2. Sign in to LabExtend and filer2, run a filer2 invite.
+5. Keep Pocket ID stopped but intact for two weeks.
+6. Rollback: recreate the A record `id.bartis.dev` -> the old server (Traefik), start Pocket ID, restore the old client secrets. Passkeys added after cutover exist only here; those users get a Pocket ID login link. There is no reverse export.
+
+## Recovery: owner lost all passkeys
+
+```sh
+node scripts/login-link.mjs <username> --remote
+```
+
+Prints a single-use link valid for one hour (uses `wrangler d1 execute`, so it needs the Cloudflare login on that machine). Open it, press Continue, add a passkey.
+
+## Gotchas
+
+- `compatibility_date` is `2026-08-01` because `@cloudflare/vitest-pool-workers` 0.23.0 only supports workerd up to 2026-08-22; tests must match production. Raise both together.
+- Passkeys are bound to the RP ID (`id.bartis.dev`). They do not work on any other domain, so temporary-domain tests need fresh passkeys.
+- Client secrets cannot be imported (Pocket ID stores them hashed): rotate every client secret after the import.
+- API keys cannot create admin users. A login link from a session does not count as a fresh passkey sign-in, so it cannot open the admin UI.
+- `Referrer-Policy` is `same-origin`, not `no-referrer`: with `no-referrer` Chrome sends `Origin: null` on form POSTs and the CSRF check rejects every form.
+- The `__Host-` session cookie needs HTTPS; `http://localhost` is the only plain-HTTP origin browsers accept (used by e2e).

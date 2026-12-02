@@ -133,7 +133,7 @@ client support it; cost is ~1 ms per sign.
   header and SameSite cookie; the admin UI additionally requires a passkey sign-in no older than
   15 min.
 - Headers on every response: strict CSP (self only, no inline script), HSTS, `frame-ancestors
-  'none'`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`.
+  'none'`, `X-Content-Type-Options`, `Referrer-Policy: same-origin`.
 - Rate limits (Workers rate-limit binding, like other Workers): sign-in/verify and `/token` per IP,
   admin API per key.
 
@@ -226,5 +226,5 @@ File layout, exact HTML/CSS, router shape, test helpers, how the browser JS is b
 - `oidc_clients.callback_urls` is a JSON array stored as BLOB; `is_group_restricted` flag plus
   `oidc_clients_allowed_user_groups`. filer2 also lists `http://localhost:8080/auth/callback`.
 - RP ID is not stored in the DB; it derives from `APP_URL=https://id.bartis.dev`.
-- Import maps empty `last_name` to NULL; `name` claim = first + last (Pocket ID's
+- Import keeps an empty `last_name` as '' (the schema column is NOT NULL); `name` claim = first + last (Pocket ID's
   `display_name` is not carried over).
