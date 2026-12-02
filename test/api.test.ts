@@ -50,7 +50,7 @@ it("paginates users in username order, also with the Go client's query string", 
   expect(none.pagination.totalItems).toBe(25);
   const dflt = (await (await call("GET", "/users")).json()) as any;
   expect(dflt.pagination.itemsPerPage).toBe(20);
-  for (const bad of ["pagination[limit]=0", "pagination[limit]=101", "pagination[page]=0", "pagination[page]=x"]) expect((await call("GET", "/users?" + bad)).status).toBe(400);
+  for (const bad of ["pagination[page]=1000001", "pagination[limit]=0", "pagination[limit]=101", "pagination[page]=0", "pagination[page]=x"]) expect((await call("GET", "/users?" + bad)).status).toBe(400);
 });
 
 it("creates users and round-trips null email and lastName", async () => {
@@ -70,7 +70,7 @@ it("validates user input", async () => {
   expect((await call("POST", "/users", newUser({ isAdmin: true }))).status).toBe(400);
   for (const bad of [
     { username: "" }, { username: "a b" }, { username: "x".repeat(65) }, { username: 5 },
-    { firstName: "" }, { firstName: "x".repeat(101) }, { firstName: null },
+    { firstName: "x".repeat(101) }, { firstName: null },
     { email: "nope" }, { email: "a@b" }, { email: "" }, { email: 5 }, { lastName: 5 }, { isAdmin: "no" },
   ]) expect((await call("POST", "/users", newUser(bad))).status, JSON.stringify(bad)).toBe(400);
   expect((await call("POST", "/users", [1])).status).toBe(400);
@@ -149,4 +149,26 @@ it("validates ttl and user id", async () => {
   expect((await call("POST", `/users/${uid}/one-time-access-token`, { ttl: 2678400 })).status).toBe(201);
   expect((await call("POST", `/users/${uid}/one-time-access-token`, { ttl: 1 })).status).toBe(201);
   expect((await call("POST", "/users/ghost/one-time-access-token", { ttl: 60 })).status).toBe(404);
+});
+
+it("accepts an empty firstName and round-trips it", async () => {
+  const res = await call("POST", "/users", newUser({ firstName: "" }));
+  expect(res.status).toBe(201);
+  expect(((await res.json()) as any).firstName).toBe("");
+  const list = (await (await call("GET", "/users")).json()) as any;
+  expect(list.data[0].firstName).toBe("");
+  expect((await call("GET", "/users?pagination[page]=1000000")).status).toBe(200);
+});
+
+it("refuses login links for admins and disabled users", async () => {
+  const admin = await seedUser({ username: "root", is_admin: true });
+  const off = await seedUser({ username: "off" });
+  await env.DB.prepare("UPDATE users SET disabled_at = 1 WHERE id = ?1").bind(off).run();
+  const a = await call("POST", `/users/${admin}/one-time-access-token`, { ttl: 60 });
+  expect(a.status).toBe(403);
+  expect(await a.json()).toEqual({ error: "cannot create links for admin users" });
+  const d = await call("POST", `/users/${off}/one-time-access-token`, { ttl: 60 });
+  expect(d.status).toBe(400);
+  expect(await d.json()).toEqual({ error: "user is disabled" });
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM login_links").first<any>()).n).toBe(0);
 });

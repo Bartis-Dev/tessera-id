@@ -24,6 +24,11 @@ export const json = (body: unknown, status = 200, headers?: HeadersInit): Respon
 export const html = (body: string, status = 200): Response =>
   new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 
+export const noStore = (res: Response): Response => {
+  res.headers.set("cache-control", "no-store");
+  return res;
+};
+
 export const redirect = (location: string, status: 302 | 303 = 302): Response =>
   new Response(null, { status, headers: { location } });
 

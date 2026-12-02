@@ -25,7 +25,7 @@ function paging(req: Request): { page: number; limit: number } | Response {
     const n = Number(raw);
     return /^\d+$/.test(raw) && n >= 1 && n <= max ? n : NaN;
   };
-  const page = read("pagination[page]", 1, Number.MAX_SAFE_INTEGER);
+  const page = read("pagination[page]", 1, 1_000_000);
   const limit = read("pagination[limit]", 20, 100);
   if (Number.isNaN(page) || Number.isNaN(limit)) return err("Invalid pagination", 400);
   return { page, limit };
@@ -48,7 +48,7 @@ async function createUser(req: Request, env: Env) {
   const b = await body(req);
   const { username, email, firstName, lastName, isAdmin } = b;
   if (typeof username !== "string" || !USERNAME.test(username)) return err("Invalid username", 400);
-  if (typeof firstName !== "string" || firstName.length < 1 || firstName.length > 100) return err("firstName must be 1 to 100 characters", 400);
+  if (typeof firstName !== "string" || firstName.length > 100) return err("firstName must be at most 100 characters", 400);
   if (lastName != null && (typeof lastName !== "string" || lastName.length > 100)) return err("lastName must be at most 100 characters", 400);
   if (email != null && (typeof email !== "string" || email.length > 254 || !EMAIL.test(email))) return err("Invalid email", 400);
   if (isAdmin !== undefined && typeof isAdmin !== "boolean") return err("isAdmin must be a boolean", 400);
@@ -109,8 +109,11 @@ async function accessToken(req: Request, env: Env, m: RegExpMatchArray) {
   const b = await body(req);
   const ttl = b.ttl;
   if (typeof ttl !== "number" || !Number.isInteger(ttl) || ttl < 1 || ttl > MAX_LINK_TTL) return err(`ttl must be an integer from 1 to ${MAX_LINK_TTL}`, 400);
-  const u = await env.DB.prepare("SELECT 1 FROM users WHERE id = ?1").bind(m[1]).first();
+  const u = await env.DB.prepare("SELECT is_admin, disabled_at FROM users WHERE id = ?1").bind(m[1]).first<{ is_admin: number; disabled_at: number | null }>();
   if (!u) return err("User not found", 404);
+  // A leaked API key must not become an admin session: the link session could register its own passkey.
+  if (u.is_admin) return err("cannot create links for admin users", 403);
+  if (u.disabled_at !== null) return err("user is disabled", 400);
   return json({ token: await createLoginLink(env, m[1], ttl) }, 201);
 }
 

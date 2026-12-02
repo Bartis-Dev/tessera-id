@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { destroySession, getSession, sameOrigin, type User } from "./session";
-import { esc, html, readForm, redirect } from "./util";
+import { esc, html, noStore, readForm, redirect } from "./util";
 
 type Ctx = ExecutionContext;
 type Match = RegExpMatchArray;
@@ -33,11 +33,6 @@ ${body}
 </body>
 </html>`;
 }
-
-const noStore = (res: Response): Response => {
-  res.headers.set("cache-control", "no-store");
-  return res;
-};
 
 export function errorPage(message: string, status: number): Response {
   return noStore(html(layout("Error", `<section class="card"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><p><a href="/account">Back to your account</a></p></section>`), status));

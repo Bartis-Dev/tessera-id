@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { errorPage, layout } from "./pages";
 import { createSession, destroySession, sameOrigin } from "./session";
-import { esc, html, now, randomToken, redirect, sha256 } from "./util";
+import { esc, html, noStore, now, randomToken, redirect, sha256 } from "./util";
 
 export const MAX_LINK_TTL = 2678400; // 31 days, Pocket ID's limit
 
@@ -12,11 +12,6 @@ export async function createLoginLink(env: Env, userId: string, ttlSeconds: numb
     .bind(await sha256(token), userId, now() + ttlSeconds).run();
   return token;
 }
-
-const noStore = (res: Response): Response => {
-  res.headers.set("cache-control", "no-store");
-  return res;
-};
 
 const invalid = () => errorPage("This link is invalid or has expired.", 400);
 
