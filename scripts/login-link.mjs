@@ -23,7 +23,7 @@ for (let i = 0; i < args.length; i++) {
 const [username] = rest;
 if (env !== "" && env !== "staging") usage();
 const staging = env === "staging";
-base ??= staging ? "https://idp-test.bartis.dev" : "https://id.bartis.dev";
+base ??= staging ? "https://id-test.bartis.dev" : "https://id.bartis.dev";
 if (rest.length !== 1 || !USERNAME_RE.test(username)) usage();
 
 const token = randomBytes(32).toString("base64url");
@@ -34,7 +34,7 @@ const sql = `INSERT INTO login_links (token_hash, user_id, expires_at) SELECT '$
 const wrangler = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
 let out;
 try {
-  out = execFileSync(process.execPath, [wrangler, "d1", "execute", staging ? "idp-staging" : "idp", "-e", env, remote ? "--remote" : "--local", "--json", "--command", sql], { encoding: "utf8" });
+  out = execFileSync(process.execPath, [wrangler, "d1", "execute", staging ? "tessera-staging" : "tessera", "-e", env, remote ? "--remote" : "--local", "--json", "--command", sql], { encoding: "utf8" });
 } catch (e) {
   console.error(`wrangler failed: ${String(e.stderr || e.message).slice(0, 500)}`);
   process.exit(1);

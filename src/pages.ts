@@ -13,7 +13,7 @@ export function safeReturn(raw: string | null): string {
 
 export function layout(title: string, body: string, user?: User): string {
   const bar = user
-    ? `<header class="bar"><a class="brand" href="/account">idp</a><nav class="bar-nav">${
+    ? `<header class="bar"><a class="brand" href="/account">Tessera</a><nav class="bar-nav">${
         user.is_admin ? '<a href="/admin">Admin</a>' : ""
       }<span class="muted">${esc(user.first_name)}</span><form method="post" action="/signout"><button class="btn btn-quiet" type="submit">Sign out</button></form></nav></header>`
     : "";

@@ -20,7 +20,7 @@ beforeEach(async () => {
 it("sets a hardened cookie and stores only the hash", async () => {
   await seed("u1");
   const c = await createSession(env, "u1", true);
-  expect(c).toContain("__Host-idp_session=");
+  expect(c).toContain("__Host-tessera_session=");
   for (const a of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=604800"]) expect(c).toContain(a);
   const raw = c.split(";")[0].split("=")[1];
   const rows = await env.DB.prepare("SELECT * FROM sessions").all();
@@ -34,7 +34,7 @@ it("sets a hardened cookie and stores only the hash", async () => {
 it("returns null for missing, malformed, expired and disabled", async () => {
   await seed("u1");
   expect(await getSession(env, new Request("https://id.test/"))).toBeNull();
-  expect(await getSession(env, new Request("https://id.test/", { headers: { cookie: "junk; a=; __Host-idp_session=nope" } }))).toBeNull();
+  expect(await getSession(env, new Request("https://id.test/", { headers: { cookie: "junk; a=; __Host-tessera_session=nope" } }))).toBeNull();
   const c = await createSession(env, "u1", false);
   await env.DB.prepare("UPDATE sessions SET expires_at = ?1").bind(now() - 1).run();
   expect(await getSession(env, reqWith(c))).toBeNull();
@@ -48,7 +48,7 @@ it("destroySession deletes the session", async () => {
   const c = await createSession(env, "u1", false);
   expect((await getSession(env, reqWith(c)))!.passkey_at).toBeNull();
   const clear = await destroySession(env, reqWith(c));
-  expect(clear).toContain("__Host-idp_session=;");
+  expect(clear).toContain("__Host-tessera_session=;");
   expect(clear).toContain("Max-Age=0");
   expect(await getSession(env, reqWith(c))).toBeNull();
 });

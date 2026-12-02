@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "idp",
+  "name": "tessera",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-01",
   // Pinned to what @cloudflare/vitest-pool-workers 0.23.0 supports (workerd up to 2026-08-22) so tests match prod.
@@ -15,7 +15,7 @@
     "ISSUER": "https://id.bartis.dev",
     "ORIGIN": "https://id.bartis.dev",
     "RP_ID": "id.bartis.dev",
-    "RP_NAME": "bartis.dev",
+    "RP_NAME": "Tessera",
     "API_GROUPS": "filer2"
   },
   "ratelimits": [
@@ -23,25 +23,25 @@
     { "name": "API_LIMIT", "namespace_id": "7402", "simple": { "limit": 120, "period": 60 } }
   ],
   // D1 is created at deploy time (EU jurisdiction); replace the id then.
-  "d1_databases": [{ "binding": "DB", "database_name": "idp", "database_id": "d0071625-96b7-4175-b4a4-cdd1793a1818", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "tessera", "database_id": "f764bb77-8a60-438b-b8c7-11394fb503b0", "migrations_dir": "migrations" }],
   // Staging: own Worker, own D1, own domain. Not inherited by envs (must be repeated): vars, d1_databases, ratelimits.
   // Inherited when omitted: compatibility_*, workers_dev, observability, triggers (cron), assets.
   "env": {
     "staging": {
-      "name": "idp-staging",
-      "routes": [{ "pattern": "idp-test.bartis.dev", "custom_domain": true }],
+      "name": "tessera-staging",
+      "routes": [{ "pattern": "id-test.bartis.dev", "custom_domain": true }],
       "vars": {
-        "ISSUER": "https://idp-test.bartis.dev",
-        "ORIGIN": "https://idp-test.bartis.dev",
-        "RP_ID": "idp-test.bartis.dev",
-        "RP_NAME": "bartis.dev (staging)",
+        "ISSUER": "https://id-test.bartis.dev",
+        "ORIGIN": "https://id-test.bartis.dev",
+        "RP_ID": "id-test.bartis.dev",
+        "RP_NAME": "Tessera (staging)",
         "API_GROUPS": "filer2"
       },
       "ratelimits": [
         { "name": "AUTH_LIMIT", "namespace_id": "7411", "simple": { "limit": 20, "period": 60 } },
         { "name": "API_LIMIT", "namespace_id": "7412", "simple": { "limit": 120, "period": 60 } }
       ],
-      "d1_databases": [{ "binding": "DB", "database_name": "idp-staging", "database_id": "58e2884c-527b-4af3-8adb-90938854f4f6", "migrations_dir": "migrations" }]
+      "d1_databases": [{ "binding": "DB", "database_name": "tessera-staging", "database_id": "6f3fcc5b-a502-4005-88cd-9bdbeab87589", "migrations_dir": "migrations" }]
     }
   }
 }

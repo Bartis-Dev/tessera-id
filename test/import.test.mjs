@@ -11,7 +11,7 @@ const SCRIPT = fileURLToPath(new URL("../scripts/import-pocketid.mjs", import.me
 const MIGRATION = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8");
 
 function fixture({ restrictedWithoutGroups = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "idp-import-"));
+  const dir = mkdtempSync(join(tmpdir(), "tessera-import-"));
   const path = join(dir, "pocket.db");
   const db = new DatabaseSync(path);
   db.exec(`
@@ -43,7 +43,7 @@ function fixture({ restrictedWithoutGroups = false } = {}) {
 
 const run = (dbPath, out) => spawnSync(process.execPath, [SCRIPT, dbPath, out], { encoding: "utf8" });
 
-test("imports Pocket ID data into the idp schema", () => {
+test("imports Pocket ID data into the tessera schema", () => {
   const { dir, path } = fixture();
   const out = join(dir, "out.sql");
   const r = run(path, out);

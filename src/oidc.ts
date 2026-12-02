@@ -108,7 +108,7 @@ const tokenJson = (body: unknown, status = 200, headers: Record<string, string> 
 const tokenError = (error: string, description?: string, status = 400, headers: Record<string, string> = {}): Response =>
   tokenJson(description ? { error, error_description: description } : { error }, status, headers);
 
-const invalidClient = () => tokenError("invalid_client", "client authentication failed", 401, { "www-authenticate": 'Basic realm="idp"' });
+const invalidClient = () => tokenError("invalid_client", "client authentication failed", 401, { "www-authenticate": 'Basic realm="tessera"' });
 
 // RFC 6749 2.3.1: Basic credentials are form-urlencoded before base64.
 const formDecode = (v: string) => decodeURIComponent(v.replaceAll("+", " "));

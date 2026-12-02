@@ -1,4 +1,4 @@
-module idp-e2e
+module tessera-e2e
 
 go 1.27
 

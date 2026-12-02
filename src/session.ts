@@ -12,7 +12,7 @@ export type User = {
   disabled_at: number | null;
 };
 
-const COOKIE = "__Host-idp_session";
+const COOKIE = "__Host-tessera_session";
 const TTL = 7 * 24 * 3600;
 const FRESH = 900;
 const attrs = "HttpOnly; Secure; SameSite=Lax; Path=/";

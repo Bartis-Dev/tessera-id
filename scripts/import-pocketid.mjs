@@ -1,5 +1,5 @@
 // Usage: node scripts/import-pocketid.mjs <pocket-id.db> <out.sql>
-// Apply with: npx wrangler d1 execute idp --remote --file out.sql
+// Apply with: npx wrangler d1 execute tessera --remote --file out.sql
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";

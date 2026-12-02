@@ -1,5 +1,5 @@
 {
-  "name": "idp",
+  "name": "tessera",
   "private": true,
   "type": "module",
   "scripts": {

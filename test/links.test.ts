@@ -38,7 +38,7 @@ it("GET shows the confirm page without consuming; POST consumes once", async () 
   expect(ok.status).toBe(303);
   expect(ok.headers.get("location")).toBe("/account?new=1");
   const cookie = ok.headers.getSetCookie().at(-1)!.split(";")[0];
-  expect(cookie).toMatch(/^__Host-idp_session=.+/);
+  expect(cookie).toMatch(/^__Host-tessera_session=.+/);
   const row = await env.DB.prepare("SELECT passkey_at FROM sessions WHERE user_id = ?1").bind(uid).first<{ passkey_at: number | null }>();
   expect(row!.passkey_at).toBeNull();
   const account = await get("/account?new=1", cookie);

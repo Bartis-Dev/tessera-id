@@ -52,7 +52,7 @@ it("registers then signs in, setting a passkey session cookie and updating the c
   expect(lr.status).toBe(200);
   expect(await lr.json()).toEqual({ ok: true });
   const sc = lr.headers.get("set-cookie")!;
-  expect(sc).toContain("__Host-idp_session=");
+  expect(sc).toContain("__Host-tessera_session=");
   const s = await env.DB.prepare("SELECT passkey_at FROM sessions WHERE user_id = ?1 AND passkey_at IS NOT NULL").bind(U1).first();
   expect(s).not.toBeNull();
   const after = await env.DB.prepare("SELECT sign_count, last_used_at FROM credentials").first<any>();

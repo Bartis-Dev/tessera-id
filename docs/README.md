@@ -1,4 +1,4 @@
-# idp
+# Tessera
 
 A small passkey-only OpenID Connect provider for `id.bartis.dev`, running as one Cloudflare Worker with D1. It replaces Pocket ID so that sign-in for LabExtend and filer2 does not depend on a single server. Design and decisions: [superpowers/specs/2026-12-02-idp-design.md](superpowers/specs/2026-12-02-idp-design.md).
 
@@ -52,7 +52,7 @@ Secrets (Worker secrets, never in git):
   node -e 'import("jose").then(async j=>{const {privateKey}=await j.generateKeyPair("RS256",{extractable:true,modulusLength:2048});const k=await j.exportJWK(privateKey);k.kid=Date.now().toString(36);k.alg="RS256";k.use="sig";console.log(JSON.stringify(k))})' | npx wrangler secret put SIGNING_KEY
   ```
 
-  Store a copy in the password manager as `signing-key`, by piping the same command into your password manager CLI instead (or into `bws secret create`), never into a file in the repo.
+  Store a copy in the password manager as `signing-key` (staging: `staging-signing-key`), by piping the same command into your password manager CLI instead (or into `bws secret create`), never into a file in the repo.
 - `SIGNING_KEY_NEXT` (optional): a second key that is published in the JWKS but not used for signing yet.
 
 Key rotation:
@@ -63,29 +63,29 @@ Key rotation:
 
 ## Deploy
 
-Staging first, production after. Staging is a separate Worker (`idp-staging`) with its own D1 (`idp-staging`) on `idp-test.bartis.dev` (`env.staging` in `wrangler.jsonc`). Wrangler does not inherit `vars`, `d1_databases` and `ratelimits` into an environment, so they are repeated there; `triggers` (cron), `assets`, `observability`, `compatibility_*` and `workers_dev` are inherited. With environments defined, wrangler asks for an explicit target: use `-e staging` or `--env=""` for production.
+Staging first, production after. Staging is a separate Worker (`tessera-staging`) with its own D1 (`tessera-staging`) on `id-test.bartis.dev` (`env.staging` in `wrangler.jsonc`). Wrangler does not inherit `vars`, `d1_databases` and `ratelimits` into an environment, so they are repeated there; `triggers` (cron), `assets`, `observability`, `compatibility_*` and `workers_dev` are inherited. With environments defined, wrangler asks for an explicit target: use `-e staging` or `--env=""` for production.
 
 ```sh
 # staging
-npx wrangler d1 create idp-staging --jurisdiction eu   # copy database_id into env.staging
-npx wrangler d1 migrations apply idp-staging --remote -e staging
+npx wrangler d1 create tessera-staging --jurisdiction eu   # copy database_id into env.staging
+npx wrangler d1 migrations apply tessera-staging --remote -e staging
 # SIGNING_KEY for staging: same command as below with `-e staging` (use a separate key)
 npx wrangler deploy -e staging
 # production, after staging looks right
-npx wrangler d1 create idp --jurisdiction eu           # copy database_id into the top level
-npx wrangler d1 migrations apply idp --remote --env=""
+npx wrangler d1 create tessera --jurisdiction eu           # copy database_id into the top level
+npx wrangler d1 migrations apply tessera --remote --env=""
 npx wrangler deploy --env=""
 ```
 
-Staging has its own data, so there is nothing to reset: delete and recreate the `idp-staging` database (or just rerun the import) when you want a clean slate. Passkeys are bound to `idp-test.bartis.dev` there.
+Staging has its own data, so there is nothing to reset: delete and recreate the `tessera-staging` database (or just rerun the import) when you want a clean slate. Passkeys are bound to `id-test.bartis.dev` there.
 
 The route for `id.bartis.dev` is commented out in `wrangler.jsonc` until cutover (see below). A deployed production Worker without the route has no public URL (`workers_dev` is off).
 
 ## Import, cutover and rollback
 
 1. Copy Pocket ID's SQLite file from the volume on the Docker host (v2.19.2 schema; the spike notes in the spec list what was checked).
-2. `node scripts/import-pocketid.mjs pocket-id.db out.sql`, then `npx wrangler d1 execute idp --remote --env="" --file out.sql` (staging: `npx wrangler d1 execute idp-staging --remote -e staging --file out.sql`). IDs are kept (so `sub` stays), passkeys keep working (sign counters start at 0). Imported clients get an unusable random secret.
-3. Test on staging (`idp-test.bartis.dev`, import into `idp-staging` first) with a fresh passkey and a test client (passkeys of the real domain do not work there); run the Go flow against it.
+2. `node scripts/import-pocketid.mjs pocket-id.db out.sql`, then `npx wrangler d1 execute tessera --remote --env="" --file out.sql` (staging: `npx wrangler d1 execute tessera-staging --remote -e staging --file out.sql`). IDs are kept (so `sub` stays), passkeys keep working (sign counters start at 0). Imported clients get an unusable random secret.
+3. Test on staging (`id-test.bartis.dev`, import into `tessera-staging` first) with a fresh passkey and a test client (passkeys of the real domain do not work there); run the Go flow against it.
 4. Cutover: enable the custom-domain route in `wrangler.jsonc`, `wrangler deploy` (this replaces the DNS-only A record of `id.bartis.dev`). In the admin UI edit the filer2 client and remove the `http://localhost:8080/auth/callback` redirect URI (it is only there for the import/testing phase), and rotate the secret of every imported client, put the new secrets into LabExtend's swarm secret and filer2's config, create a new API key for filer2. Sign in to LabExtend and filer2, run a filer2 invite.
 5. Keep Pocket ID stopped but intact for two weeks.
 6. Rollback: recreate the A record `id.bartis.dev` -> the old server (Traefik), start Pocket ID, restore the old client secrets. Passkeys added after cutover exist only here; those users get a Pocket ID login link. There is no reverse export.
@@ -94,7 +94,7 @@ The route for `id.bartis.dev` is commented out in `wrangler.jsonc` until cutover
 
 ```sh
 node scripts/login-link.mjs <username> --remote            # production
-node scripts/login-link.mjs <username> --remote --env staging   # staging (idp-test.bartis.dev)
+node scripts/login-link.mjs <username> --remote --env staging   # staging (id-test.bartis.dev)
 ```
 
 Prints a single-use link valid for one hour (uses `wrangler d1 execute`, so it needs the Cloudflare login on that machine). Open it, press Continue, add a passkey.
@@ -108,3 +108,4 @@ Prints a single-use link valid for one hour (uses `wrangler d1 execute`, so it n
 - API keys cannot create admin users. A login link from a session does not count as a fresh passkey sign-in, so it cannot open the admin UI.
 - `Referrer-Policy` is `same-origin`, not `no-referrer`: with `no-referrer` Chrome sends `Origin: null` on form POSTs and the CSRF check rejects every form.
 - The `__Host-` session cookie needs HTTPS; `http://localhost` is the only plain-HTTP origin browsers accept (used by e2e).
+- After switching an app's IdP or changing endpoint paths, restart the app: go-oidc clients (LabExtend, filer2) cache discovery at startup.

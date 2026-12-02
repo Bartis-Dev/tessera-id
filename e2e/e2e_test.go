@@ -19,7 +19,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
-	"idp-e2e/pocketid"
+	"tessera-e2e/pocketid"
 )
 
 func env(t *testing.T, k string) string {
@@ -32,7 +32,7 @@ func env(t *testing.T, k string) string {
 }
 
 func TestOIDCFlow(t *testing.T) {
-	base := env(t, "IDP_URL")
+	base := env(t, "TESSERA_URL")
 	ctx := context.Background()
 	prov, err := oidc.NewProvider(ctx, base)
 	if err != nil {
@@ -49,7 +49,7 @@ func TestOIDCFlow(t *testing.T) {
 	// Browser stand-in: a session cookie seeded in D1, redirects not followed.
 	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequest(http.MethodGet, authURL, nil)
-	req.Header.Set("Cookie", "__Host-idp_session="+env(t, "E2E_SESSION"))
+	req.Header.Set("Cookie", "__Host-tessera_session="+env(t, "E2E_SESSION"))
 	res, err := hc.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestOIDCFlow(t *testing.T) {
 }
 
 func TestAdminAPI(t *testing.T) {
-	base := env(t, "IDP_URL")
+	base := env(t, "TESSERA_URL")
 	ctx := context.Background()
 	c := pocketid.New(base, env(t, "E2E_API_KEY"))
 

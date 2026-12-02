@@ -17,7 +17,7 @@ export default defineConfig({
           ISSUER: "https://id.test",
           ORIGIN: "https://id.test",
           RP_ID: "id.test",
-          RP_NAME: "idp test",
+          RP_NAME: "Tessera test",
           API_GROUPS: "filer2",
           SIGNING_KEY: testSigningKey,
           TEST_MIGRATIONS: migrations,

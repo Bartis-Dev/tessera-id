@@ -52,10 +52,10 @@ const stop = () => {
   } catch {}
 };
 try {
-  wr("d1", "migrations", "apply", "idp", "--local", "--persist-to", state);
-  wr("d1", "execute", "idp", "--local", "--persist-to", state, "--file", ".wrangler/e2e-seed.sql");
+  wr("d1", "migrations", "apply", "tessera", "--local", "--persist-to", state);
+  wr("d1", "execute", "tessera", "--local", "--persist-to", state, "--file", ".wrangler/e2e-seed.sql");
 
-  dev = spawn(process.execPath, [wrangler, "dev", "--local", "--port", String(PORT), "--persist-to", state,
+  dev = spawn(process.execPath, [wrangler, "dev", "--local", "--port", String(PORT), "--local-upstream", `localhost:${PORT}`, "--persist-to", state,
     "--var", `ISSUER:${BASE}`, "--var", `ORIGIN:${BASE}`, "--var", "RP_ID:localhost"], { cwd: root, stdio: "inherit" });
   for (let i = 0; ; i++) {
     try {
@@ -66,7 +66,7 @@ try {
   }
 
   const env = {
-    ...process.env, IDP_URL: BASE, E2E_SESSION: sessionToken, E2E_CLIENT_ID: client.id, E2E_CLIENT_SECRET: client.secret,
+    ...process.env, TESSERA_URL: BASE, E2E_SESSION: sessionToken, E2E_CLIENT_ID: client.id, E2E_CLIENT_SECRET: client.secret,
     E2E_API_KEY: apiKey, E2E_FILER2_GROUP_ID: ids.filer2, E2E_LOGIN_LINK: `${BASE}/lc/${loginToken}`,
     E2E_BROWSER_CLIENT_ID: browserClient.id,
   };
