@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T00:00:00Z",
+  "title": "Design System: Tessera",
+  "extensions": {
+    "colorMeta": {
+      "ground": { "role": "neutral", "displayName": "Console Ground", "canonical": "#0b0d0e", "tonalRamp": ["#0b0d0e", "#121516", "#181c1d", "#232829", "#6a7370", "#8a918d", "#c4c9c5", "#e9ece8"] },
+      "panel": { "role": "neutral", "displayName": "Panel", "canonical": "#121516", "tonalRamp": ["#0b0d0e", "#0f1213", "#121516", "#181c1d", "#232829", "#6a7370", "#8a918d", "#e9ece8"] },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#e9ece8", "tonalRamp": ["#232829", "#6a7370", "#8a918d", "#a9afab", "#c4c9c5", "#d6dad6", "#e9ece8", "#f4f6f3"] },
+      "verde": { "role": "primary", "displayName": "Verde Action", "canonical": "#4f9a76", "tonalRamp": ["#06110b", "#12251c", "#24493a", "#3a7458", "#4f9a76", "#62b08a", "#8fc9aa", "#c3e3d2"] },
+      "danger": { "role": "secondary", "displayName": "Signal Coral", "canonical": "#e06a5a", "tonalRamp": ["#2a1613", "#5a2a23", "#8f4236", "#c05645", "#e06a5a", "#e88d80", "#f0b0a7", "#f8d6d1"] },
+      "ochre": { "role": "tertiary", "displayName": "Mark Ochre", "canonical": "#c58f2a", "tonalRamp": ["#3a2a0a", "#5e4412", "#82601a", "#a67a22", "#c58f2a", "#d6a84f", "#e4c37f", "#f0dcb2"] },
+      "pompeii": { "role": "tertiary", "displayName": "Mark Pompeii", "canonical": "#9b3b2b", "tonalRamp": ["#2b100c", "#471a14", "#63261c", "#7f3023", "#9b3b2b", "#b45c4d", "#cb8478", "#e2b0a8"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Card heading on member pages." },
+      "headline": { "displayName": "Headline", "purpose": "Page h1 on account and admin." },
+      "title": { "displayName": "Title", "purpose": "Section h2 and form headings." },
+      "body": { "displayName": "Body", "purpose": "Running text; leads are muted." },
+      "label": { "displayName": "Label", "purpose": "Field labels, table headers, data-panel keys." },
+      "data": { "displayName": "Data", "purpose": "Hosts, ids, scopes, dates, URIs, secrets in JetBrains Mono." }
+    },
+    "shadows": [
+      { "name": "card-ambient", "value": "0 30px 70px -40px #000", "purpose": "Soft drop under the narrow member card only; wide admin cards are flat." },
+      { "name": "subnav-active", "value": "inset 0 -2px 0 #4f9a76", "purpose": "Verde underline on the active admin sub-nav tab." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Ease-out-expo for the token join (420ms) and checkbox tick (120ms)." },
+      { "name": "state", "value": "0.15s", "purpose": "Colour, border and background transitions on controls and rows." }
+    ],
+    "breakpoints": [
+      { "name": "narrow", "value": "420px" },
+      { "name": "mobile", "value": "600px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single verde action per view.",
+      "html": "<button class=\"ds-btn-primary\">Sign in with passkey</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; font: 600 15px var(--font, system-ui); color: #06110b; background: #4f9a76; border: 1px solid #4f9a76; border-radius: 8px; cursor: pointer; transition: background-color .15s, border-color .15s; } .ds-btn-primary:hover { background: #62b08a; border-color: #62b08a; } .ds-btn-primary:active { filter: brightness(.92); } .ds-btn-primary:focus-visible { outline: 2px solid #4f9a76; outline-offset: 3px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default outlined action.",
+      "html": "<button class=\"ds-btn\">Rename</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; font: 500 15px var(--font, system-ui); color: #e9ece8; background: transparent; border: 1px solid #6a7370; border-radius: 8px; cursor: pointer; transition: background-color .15s, border-color .15s; } .ds-btn:hover { background: #181c1d; border-color: #8a918d; } .ds-btn:focus-visible { outline: 2px solid #4f9a76; outline-offset: 3px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive action, coral outline.",
+      "html": "<button class=\"ds-btn-danger\">Delete</button>",
+      "css": ".ds-btn-danger { min-height: 40px; padding: 0 16px; font: 500 15px var(--font, system-ui); color: #e06a5a; background: transparent; border: 1px solid #5a2a23; border-radius: 8px; cursor: pointer; transition: background-color .15s, border-color .15s; } .ds-btn-danger:hover { background: #2a1613; border-color: #e06a5a; } .ds-btn-danger:focus-visible { outline: 2px solid #4f9a76; outline-offset: 3px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Inset dark field with control-border outline.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Username\">",
+      "css": ".ds-input { min-height: 40px; padding: 0 12px; font: 400 15px var(--font, system-ui); color: #e9ece8; background: #0f1213; border: 1px solid #6a7370; border-radius: 8px; transition: border-color .15s; } .ds-input::placeholder { color: #8a918d; } .ds-input:hover { border-color: #8a918d; } .ds-input:focus-visible { outline: 2px solid #4f9a76; outline-offset: 3px; border-color: #4f9a76; }"
+    },
+    {
+      "name": "Card with Data Panel",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Member sign-in card: heading, action, and the inset data panel.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-body\"><h1>Show your half.</h1><p>Your passkey completes the token.</p></div><dl class=\"ds-data\"><dt>Returns to</dt><dd>labextend.bartis.dev</dd><dt>Shares</dt><dd><span class=\"ds-tag\">identity</span><span class=\"ds-tag\">email</span></dd></dl></div>",
+      "css": ".ds-card { width: 360px; background: #121516; border: 1px solid #232829; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 70px -40px #000; color: #e9ece8; font: 400 15px/1.55 system-ui; } .ds-body { padding: 24px 28px 28px; } .ds-body h1 { margin: 0 0 10px; font-size: 1.875rem; line-height: 1.12; letter-spacing: -.02em; font-weight: 600; } .ds-body p { margin: 0; color: #8a918d; } .ds-data { margin: 0; padding: 18px 28px; display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; background: #0f1213; border-top: 1px solid #232829; font-size: .8125rem; } .ds-data dt { color: #8a918d; } .ds-data dd { margin: 0; font: 400 .75rem/1.5 ui-monospace, Consolas, monospace; } .ds-tag { display: inline-block; border: 1px solid #232829; border-radius: 4px; padding: 0 5px; margin-right: 4px; }"
+    },
+    {
+      "name": "Notices",
+      "kind": "custom",
+      "refersTo": "notice",
+      "description": "Verde-tinted success banner and coral-tinted error.",
+      "html": "<p class=\"ds-notice\">Created.</p><p class=\"ds-alert\">Sign-in failed.</p>",
+      "css": ".ds-notice, .ds-alert { margin: 0 0 12px; padding: 12px 16px; border-radius: 8px; font: 400 .875rem system-ui; } .ds-notice { color: #e9ece8; background: #12251c; border: 1px solid #24493a; } .ds-alert { color: #e06a5a; background: #2a1613; border: 1px solid #5a2a23; }"
+    },
+    {
+      "name": "Admin Sub-nav",
+      "kind": "nav",
+      "refersTo": "card",
+      "description": "Pill links with a verde inset underline on the active tab.",
+      "html": "<nav class=\"ds-subnav\"><a href=\"#\">Overview</a><a href=\"#\" aria-current=\"page\">Users</a><a href=\"#\">Groups</a></nav>",
+      "css": ".ds-subnav { display: flex; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid #232829; font: 500 15px system-ui; } .ds-subnav a { color: #8a918d; text-decoration: none; padding: 6px 12px; border-radius: 8px; transition: background-color .15s, color .15s; } .ds-subnav a:hover { color: #e9ece8; background: #181c1d; } .ds-subnav a[aria-current=page] { color: #e9ece8; background: #121516; box-shadow: inset 0 -2px 0 #4f9a76; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Broken Token",
+    "overview": "A Roman tessera was a token split in two and shown as proof of identity. A passkey is the member's half; the sign-in page shows the whole token and asks them to show theirs. The system is a dark console: near-black ground, quiet panels separated by hairlines, one action colour, and a small mosaic mark that is the only place warm Roman colour appears.\n\nDensity is calm. The member surface is a single centered column with one job per screen; the admin surface is the same language, wider and denser (hairline tables, mono data, no nested cards). Type is a humanist grotesque for words and a monospace strictly for data. Depth comes from tonal steps between ground, panel and inset panel, not from glow or gradient.",
+    "keyCharacteristics": [
+      "Dark only (color-scheme: dark); one action colour (verde) on a near-black ink.",
+      "Roman colours (ochre, marble, pompeii, deep verde tile) live only inside the mosaic token.",
+      "Mono is for data: hosts, ids, scopes, dates, secrets, URLs.",
+      "Hairline separation, tonal panels, no gradients, no glow, no inline styles.",
+      "All fonts self-hosted (CSP is default-src 'self')."
+    ],
+    "rules": [
+      { "name": "The One Action Rule", "body": "Verde is the only colour that means \"do this\". If a second coloured element competes with the primary button, it is wrong.", "section": "colors" },
+      { "name": "The Mark-Only Warmth Rule", "body": "Ochre, marble and pompeii never colour UI chrome, text, borders or illustrations; they appear in the token and nowhere else.", "section": "colors" },
+      { "name": "The Tokens-In-One-Place Rule", "body": "Colour, radius, spacing and font values are declared once in :root of public/app.css; components reference them.", "section": "colors" },
+      { "name": "The Mono-For-Data Rule", "body": "Monospace is only for literal values (hosts, ids, scopes, dates, URLs, secrets, code). Never for headings, buttons, nav or decoration.", "section": "typography" },
+      { "name": "The Self-Hosted Rule", "body": "Fonts ship as woff2 in public/fonts/ with their OFL licences; no remote font host.", "section": "typography" },
+      { "name": "The Tonal Depth Rule", "body": "Raise a surface by stepping its tone and adding a hairline, not by adding shadow. The single ambient card drop is the ceiling.", "section": "elevation" },
+      { "name": "The No Nested Cards Rule", "body": "A card never contains another card; inner groupings use the inset panel, a hairline, or a table wrapper.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do reference :root tokens in public/app.css; add a token before adding a literal.",
+      "Do use verde for exactly one primary action per view.",
+      "Do put literal values (hosts, ids, scopes, dates, secrets, URIs) in JetBrains Mono, and everything else in Hanken Grotesk.",
+      "Do give every interactive element hover, focus-visible (2px verde, 3px offset), active and disabled states.",
+      "Do keep copy plain and passkey-only; show which app asks and what it receives before the button.",
+      "Do keep pages free of inline styles and inline scripts; shapes that need images use inline SVG or clip-path."
+    ],
+    "donts": [
+      "Don't use the Roman colours outside the mosaic token.",
+      "Don't use gradients, glow, gradient text or hard offset shadows.",
+      "Don't nest cards, or add a second action colour.",
+      "Don't load fonts, scripts or images from another origin.",
+      "Don't rebuild the generic centered white login card with a blue button.",
+      "Don't hand-edit public/logo*.svg, public/favicon.svg or src/logo.ts; regenerate with node scripts/gen-logo.mjs."
+    ]
+  }
+}

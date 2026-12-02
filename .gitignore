@@ -4,3 +4,4 @@ node_modules
 *.db
 e2e/screenshots/
 .impeccable/mocks/
+.impeccable/review/*.png
