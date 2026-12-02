@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "idp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  // Enable at cutover:
+  // "routes": [{ "pattern": "id.bartis.dev", "custom_domain": true }],
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "vars": {
+    "ISSUER": "https://id.bartis.dev",
+    "ORIGIN": "https://id.bartis.dev",
+    "RP_ID": "id.bartis.dev",
+    "RP_NAME": "bartis.dev"
+  },
+  "ratelimits": [
+    { "name": "AUTH_LIMIT", "namespace_id": "7401", "simple": { "limit": 20, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "7402", "simple": { "limit": 120, "period": 60 } }
+  ],
+  // D1 is created at deploy time (EU jurisdiction); replace the id then.
+  "d1_databases": [{ "binding": "DB", "database_name": "idp", "database_id": "LOCAL_ONLY_REPLACE_AT_DEPLOY", "migrations_dir": "migrations" }]
+}
