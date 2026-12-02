@@ -25,5 +25,5 @@ export default defineConfig({
       },
     }),
   ],
-  test: { setupFiles: ["./test/apply-migrations.ts"] },
+  test: { setupFiles: ["./test/apply-migrations.ts"], exclude: ["**/node_modules/**", "test/*.mjs"] }, // *.mjs run under node --test (npm run test:scripts)
 });
