@@ -3,6 +3,7 @@ import { discovery, jwksRoute } from "./keys";
 import { adminRoutes } from "./admin";
 import { apiRoutes } from "./api";
 import { linkRoutes } from "./links";
+import { now } from "./util";
 import { errorPage, pageRoutes } from "./pages";
 import { authorizeRoute, tokenRoute, userinfoRoute } from "./oidc";
 import { loginOptionsRoute, loginVerifyRoute, registerOptionsRoute, registerVerifyRoute } from "./passkeys";
@@ -55,5 +56,11 @@ export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return withSecurityHeaders(await route(req, env, ctx));
   },
-  async scheduled(): Promise<void> {},
+  async scheduled(_c, env): Promise<void> {
+    const n = now();
+    await env.DB.batch(
+      ["webauthn_challenges", "auth_codes", "sessions", "login_links", "access_tokens"].map((t) =>
+        env.DB.prepare(`DELETE FROM ${t} WHERE expires_at <= ?1`).bind(n)),
+    );
+  },
 } satisfies ExportedHandler<Env>;

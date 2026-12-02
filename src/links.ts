@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { errorPage, layout } from "./pages";
 import { createSession, destroySession, sameOrigin } from "./session";
-import { esc, html, noStore, now, randomToken, redirect, sha256 } from "./util";
+import { esc, html, limited, noStore, now, randomToken, redirect, sha256, TOO_MANY } from "./util";
 
 export const MAX_LINK_TTL = 2678400; // 31 days, Pocket ID's limit
 
@@ -33,6 +33,7 @@ async function show(env: Env, token: string): Promise<Response> {
 
 async function consume(req: Request, env: Env, token: string): Promise<Response> {
   if (!sameOrigin(req, env)) return errorPage("Forbidden", 403);
+  if (await limited(env.AUTH_LIMIT, req, "link")) return errorPage(TOO_MANY, 429);
   const row = await env.DB.prepare("DELETE FROM login_links WHERE token_hash = ?1 AND expires_at > ?2 RETURNING user_id")
     .bind(await sha256(token), now()).first<{ user_id: string }>();
   if (!row) return invalid();

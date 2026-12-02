@@ -67,3 +67,10 @@ export async function readJson(req: Request, maxBytes: number): Promise<unknown>
     throw json({ error: "Malformed JSON" }, 400);
   }
 }
+
+// True when the caller is over the limit; key is per route and client IP.
+export async function limited(limiter: RateLimit, req: Request, route: string): Promise<boolean> {
+  return !(await limiter.limit({ key: `${route}:${req.headers.get("cf-connecting-ip") ?? "unknown"}` })).success;
+}
+
+export const TOO_MANY = "Too many attempts, try again in a minute.";

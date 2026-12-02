@@ -2,7 +2,7 @@ import type { Env } from "./env";
 import { signJwt } from "./keys";
 import { errorPage } from "./pages";
 import { getSession, type User } from "./session";
-import { b64url, json, now, randomToken, readForm, redirect, safeEqual, sha256 } from "./util";
+import { b64url, json, limited, now, randomToken, readForm, redirect, safeEqual, sha256, TOO_MANY } from "./util";
 
 const SCOPES = ["openid", "profile", "email", "groups"];
 const CODE_TTL = 60;
@@ -125,6 +125,7 @@ function parseBasic(header: string): [string, string] | null {
 }
 
 export async function tokenRoute(req: Request, env: Env): Promise<Response> {
+  if (await limited(env.AUTH_LIMIT, req, "token")) return tokenError("invalid_request", TOO_MANY, 429);
   let form: URLSearchParams;
   try {
     form = await readForm(req);

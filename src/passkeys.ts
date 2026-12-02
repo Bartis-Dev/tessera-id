@@ -8,7 +8,7 @@ import {
 } from "@simplewebauthn/server";
 import type { Env } from "./env";
 import { createSession, destroySession, getSession, sameOrigin, type User } from "./session";
-import { b64url, json, now, randomToken, readJson } from "./util";
+import { b64url, json, limited, now, randomToken, readJson, TOO_MANY } from "./util";
 
 const CHALLENGE_TTL = 300;
 const MAX_BODY = 64 * 1024;
@@ -138,8 +138,9 @@ async function registerVerify(req: Request, env: Env): Promise<Response> {
   }
 }
 
-const post = (h: (req: Request, env: Env) => Promise<Response>) => async (req: Request, env: Env): Promise<Response> => {
+const post = (name: string, h: (req: Request, env: Env) => Promise<Response>) => async (req: Request, env: Env): Promise<Response> => {
   if (!sameOrigin(req, env)) return json({ error: "Forbidden" }, 403);
+  if (await limited(env.AUTH_LIMIT, req, name)) return json({ error: TOO_MANY }, 429);
   try {
     return await h(req, env);
   } catch (e) {
@@ -148,7 +149,7 @@ const post = (h: (req: Request, env: Env) => Promise<Response>) => async (req: R
   }
 };
 
-export const loginOptionsRoute = post(loginOptions);
-export const loginVerifyRoute = post(loginVerify);
-export const registerOptionsRoute = post(registerOptions);
-export const registerVerifyRoute = post(registerVerify);
+export const loginOptionsRoute = post("login-options", loginOptions);
+export const loginVerifyRoute = post("login-verify", loginVerify);
+export const registerOptionsRoute = post("register-options", registerOptions);
+export const registerVerifyRoute = post("register-verify", registerVerify);
