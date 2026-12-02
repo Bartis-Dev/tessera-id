@@ -213,3 +213,18 @@ it is React, and a React app here would multiply the code for a handful of forms
 File layout, exact HTML/CSS, router shape, test helpers, how the browser JS is bundled, CI
 (GitHub Actions on the self-hosted runners: typecheck + tests; deploy by hand with
 `wrangler deploy`, as other Workers do).
+
+## Spike result (2026-12-02, copy of the live v2.19.2 DB)
+
+- Data: 1 user, 3 groups (`filer2`, `labextend`, `labextend-admins`), 3 memberships,
+  2 passkeys, 2 clients (`labextend`, filer2 with a uuid client id), 1 API key, 0 custom claims.
+- `users`: id is a 36-char UUID string; `last_name` and `display_name` are NOT NULL (may be
+  empty), `disabled` and `is_admin` booleans, `email` nullable.
+- `webauthn_credentials`: `public_key` 77 bytes starting with `0xA5` (COSE map), `credential_id`
+  16/20 raw bytes, `transport` is a JSON array stored as BLOB (`["internal","hybrid"]`),
+  `backup_eligible`/`backup_state` = 1 (synced passkeys). No sign counter column.
+- `oidc_clients.callback_urls` is a JSON array stored as BLOB; `is_group_restricted` flag plus
+  `oidc_clients_allowed_user_groups`. filer2 also lists `http://localhost:8080/auth/callback`.
+- RP ID is not stored in the DB; it derives from `APP_URL=https://id.bartis.dev`.
+- Import maps empty `last_name` to NULL; `name` claim = first + last (Pocket ID's
+  `display_name` is not carried over).
