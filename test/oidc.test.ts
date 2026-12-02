@@ -3,7 +3,7 @@ import { createLocalJWKSet, jwtVerify } from "jose";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { jwks } from "../src/keys";
-import { b64url } from "../src/util";
+import { b64url, sha256 } from "../src/util";
 import { addMember, seedClient, seedGroup, seedUser, signedInCookie } from "./fixtures";
 
 const env = rawEnv as unknown as Env;
@@ -12,9 +12,10 @@ const CB = "https://app.test/cb";
 const verifier = "v".repeat(43);
 const challenge = async (v = verifier) => b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
 
-beforeEach(async () => {
+async function clean() {
   for (const t of ["auth_codes", "access_tokens", "sessions", "client_groups", "clients", "group_members", "groups", "users"]) await env.DB.prepare(`DELETE FROM ${t}`).run();
-});
+}
+beforeEach(clean);
 
 async function setup(o: { clientGroups?: boolean; member?: boolean } = {}) {
   const userId = await seedUser({ username: "ann", email: "ann@x.test", first_name: "Ann", last_name: "Lee" });
@@ -129,8 +130,21 @@ describe("authorize", () => {
       expect(sp.get("error"), JSON.stringify(extra)).toBe(err);
       expect(sp.get("iss")).toBe(I);
     }
+    const long = new URL((await authorize(client, cookie, { state: "s".repeat(513) })).headers.get("location")!).searchParams;
+    expect(long.get("error")).toBe("invalid_request");
+    expect(long.has("state")).toBe(false);
     const sp = new URL((await authorize(client, cookie, { code_challenge: null })).headers.get("location")!).searchParams;
     expect(sp.get("state")).toBe("st");
+  });
+
+  it("prompt=none without a session redirects login_required", async () => {
+    const { client } = await setup();
+    const res = await authorize(client, null, { prompt: "none" });
+    const sp = new URL(res.headers.get("location")!).searchParams;
+    expect(sp.get("error")).toBe("login_required");
+    expect(sp.get("state")).toBe("st");
+    expect(sp.get("iss")).toBe(I);
+    expect((await authorize(client, null, { prompt: "login" })).headers.get("location")!.startsWith("/signin?")).toBe(true);
   });
 
   it("sends signed-out users to sign-in with the return path", async () => {
@@ -149,15 +163,11 @@ describe("authorize", () => {
     const res = await authorize(a.client, a.cookie);
     expect(res.status).toBe(403);
     expect(res.headers.get("location")).toBeNull();
-    await beforeEachClean();
+    await clean();
     const b = await setup({ clientGroups: false, member: false });
     expect((await authorize(b.client, b.cookie)).status).toBe(302);
   });
 });
-
-async function beforeEachClean() {
-  for (const t of ["sessions", "client_groups", "clients", "group_members", "groups", "users"]) await env.DB.prepare(`DELETE FROM ${t}`).run();
-}
 
 describe("token", () => {
   it("code reuse: second redemption is invalid_grant", async () => {
@@ -220,6 +230,23 @@ describe("token", () => {
     expect(both.status).toBe(400);
     expect(await both.json()).toMatchObject({ error: "invalid_request" });
     expect((await token(client, code, {}, false)).status).toBe(200);
+  });
+
+  it("Basic auth: form-decodes credentials, rejects mismatched body client_id and repeated keys", async () => {
+    const { client, cookie } = await setup();
+    await env.DB.prepare("UPDATE clients SET secret_hash = ?1 WHERE id = ?2").bind(await sha256("a b+c"), client.id).run();
+    const send = (code: string, basic: string, extra: Record<string, string> = {}, dup = "") =>
+      SELF.fetch(`${I}/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Basic " + btoa(basic) },
+        body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: CB, code_verifier: verifier, ...extra }).toString() + dup,
+      });
+    const good = `${client.id}:a+b%2Bc`;
+    expect((await send(codeOf(await authorize(client, cookie)), good)).status).toBe(200);
+    const mism = await send(codeOf(await authorize(client, cookie)), good, { client_id: "other" });
+    expect(await mism.json()).toMatchObject({ error: "invalid_request" });
+    const dupe = await send(codeOf(await authorize(client, cookie)), good, {}, "&code=x");
+    expect(await dupe.json()).toMatchObject({ error: "invalid_request" });
   });
 
   it("rejects other grant types", async () => {

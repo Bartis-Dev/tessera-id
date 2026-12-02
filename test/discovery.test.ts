@@ -24,6 +24,7 @@ it("serves the discovery document", async () => {
     token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
     scopes_supported: ["openid", "profile", "email", "groups"],
     subject_types_supported: ["public"],
+    authorization_response_iss_parameter_supported: true,
   });
 });
 

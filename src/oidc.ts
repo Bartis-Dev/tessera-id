@@ -71,10 +71,14 @@ export async function authorizeRoute(req: Request, env: Env): Promise<Response> 
   const redirectUri = q.get("redirect_uri") ?? "";
   if (!uris.includes(redirectUri)) return errorPage("Invalid request: redirect address is not registered.", 400);
 
-  const state = q.get("state") ?? undefined;
+  // An over-long state is never echoed back.
+  const rawState = q.get("state") ?? undefined;
+  const stateOk = (rawState?.length ?? 0) <= MAX_PARAM;
+  const state = stateOk ? rawState : undefined;
   const fail = (error: string, description: string) =>
     clientRedirect(redirectUri, { error, error_description: description, state }, env.ISSUER);
 
+  if (!stateOk) return fail("invalid_request", "state too long");
   if (q.get("response_type") !== "code") return fail("unsupported_response_type", "response_type must be code");
   const scope = [...new Set((q.get("scope") ?? "").split(" "))].filter((x) => SCOPES.includes(x));
   if (!scope.includes("openid")) return fail("invalid_scope", "scope must include openid");
@@ -82,9 +86,10 @@ export async function authorizeRoute(req: Request, env: Env): Promise<Response> 
   if (!challenge || !CHALLENGE_RE.test(challenge)) return fail("invalid_request", "a valid S256 code_challenge is required");
   if (q.get("code_challenge_method") !== "S256") return fail("invalid_request", "code_challenge_method must be S256");
   const nonce = q.get("nonce") ?? undefined;
-  if ((state?.length ?? 0) > MAX_PARAM || (nonce?.length ?? 0) > MAX_PARAM) return fail("invalid_request", "state or nonce too long");
+  if ((nonce?.length ?? 0) > MAX_PARAM) return fail("invalid_request", "nonce too long");
 
   const session = await getSession(env, req);
+  if (!session && q.get("prompt") === "none") return fail("login_required", "no active session");
   if (!session) return redirect("/signin?return=" + encodeURIComponent(url.pathname + url.search));
   if (!(await userAllowedForClient(env, clientId, session.user.id))) {
     return errorPage("You do not have access to this application.", 403);
@@ -106,12 +111,14 @@ const tokenError = (error: string, description?: string, status = 400, headers: 
 const invalidClient = () => tokenError("invalid_client", "client authentication failed", 401, { "www-authenticate": 'Basic realm="idp"' });
 
 // RFC 6749 2.3.1: Basic credentials are form-urlencoded before base64.
+const formDecode = (v: string) => decodeURIComponent(v.replaceAll("+", " "));
+
 function parseBasic(header: string): [string, string] | null {
   try {
     const raw = atob(header.slice(6).trim());
     const i = raw.indexOf(":");
     if (i < 0) return null;
-    return [decodeURIComponent(raw.slice(0, i)), decodeURIComponent(raw.slice(i + 1))];
+    return [formDecode(raw.slice(0, i)), formDecode(raw.slice(i + 1))];
   } catch {
     return null;
   }
@@ -125,6 +132,8 @@ export async function tokenRoute(req: Request, env: Env): Promise<Response> {
     if (e instanceof Response) return tokenError("invalid_request", "request too large", 413);
     throw e;
   }
+
+  for (const k of new Set(form.keys())) if (form.getAll(k).length > 1) return tokenError("invalid_request", "duplicate parameter");
 
   const auth = req.headers.get("authorization");
   let clientId: string;
