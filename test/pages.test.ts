@@ -55,6 +55,28 @@ it("sign-in page has the button, return attribute and alert region", async () =>
   expect(evil).toContain('data-return="/account"');
 });
 
+it("sign-in shows the requesting application and what it receives", async () => {
+  await env.DB.prepare("INSERT OR REPLACE INTO clients (id, name, secret_hash, redirect_uris, created_at) VALUES ('c-ui', '<b>Lab</b>', 'x', '[]', 1)").run();
+  const ret = "/authorize?client_id=c-ui&scope=openid+profile+email+groups+bogus&redirect_uri=https%3A%2F%2Flab.example.test%2Fcb";
+  const t = await (await get("/signin?return=" + encodeURIComponent(ret))).text();
+  expect(t).toContain("&lt;b&gt;Lab&lt;/b&gt;");
+  expect(t).not.toContain("<b><b>Lab");
+  expect(t).toContain("asks you to sign in");
+  expect(t).toContain("<dd>lab.example.test</dd>");
+  for (const tag of ["identity", "name", "email", "groups"]) expect(t).toContain(`<span class="tag">${tag}</span>`);
+  expect(t).not.toContain(">bogus<");
+  expect(t).toContain("PKCE S256");
+  expect(t).toContain("Show your half.");
+  expect(t).toMatch(/<body>\s*<!--\s*THESIS:/);
+  expect(t).not.toMatch(/ style=|<script>/);
+  for (const plain of ["/signin", "/signin?return=%2Fauthorize%3Fclient_id%3Dnope", "/signin?return=%2Faccount"]) {
+    const p = await (await get(plain)).text();
+    expect(p, plain).toContain("Sign in to <b>Tessera</b>");
+    expect(p, plain).not.toContain('class="data"');
+  }
+  await env.DB.prepare("DELETE FROM clients WHERE id = 'c-ui'").run();
+});
+
 it("/account without a session redirects to sign-in", async () => {
   const r = await get("/account");
   expect(r.status).toBe(302);

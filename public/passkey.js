@@ -34,7 +34,14 @@
       btn.disabled = true;
       btn.classList.add("busy");
       run().then(
-        function () { window.location.assign(btn.dataset["return"]); },
+        function () {
+          var go = function () { window.location.assign(btn.dataset["return"]); };
+          var band = document.querySelector(".band svg");
+          // The two token halves join before we leave; skipped under reduced motion.
+          if (!band || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return go();
+          band.classList.add("joined");
+          setTimeout(go, 460);
+        },
         function (e) {
           btn.disabled = false;
           btn.classList.remove("busy");

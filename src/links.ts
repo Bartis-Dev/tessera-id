@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { LOGO_SVG } from "./logo";
 import { errorPage, layout } from "./pages";
 import { createSession, destroySession, sameOrigin } from "./session";
 import { esc, html, limited, noStore, now, randomToken, redirect, sha256, TOO_MANY } from "./util";
@@ -23,10 +24,13 @@ async function show(env: Env, token: string): Promise<Response> {
   if (!row) return invalid();
   return noStore(html(layout(
     "Sign in",
-    `<section class="card">
+    `<section class="card flush">
+<div class="band">${LOGO_SVG}<p><b>Tessera</b><br>one-time sign-in link</p></div>
+<div class="card-body">
 <h1>Continue to sign in</h1>
-<p class="muted">This link signs you in once. You will be asked to add a passkey.</p>
-<form method="post" action="/lc/${esc(encodeURIComponent(token))}"><button class="btn btn-primary btn-block" type="submit">Continue</button></form>
+<p class="lead">This link signs you in once. You will be asked to add a passkey.</p>
+<form method="post" action="/lc/${esc(encodeURIComponent(token))}"><button class="btn btn-primary btn-block btn-lg" type="submit">Continue</button></form>
+</div>
 </section>`,
   )));
 }

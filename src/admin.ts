@@ -150,7 +150,7 @@ async function userPage(c: C) {
   const creds = (await c.env.DB.prepare("SELECT id, name, created_at, last_used_at FROM credentials WHERE user_id = ?1 ORDER BY created_at, id").bind(id)
     .all<{ id: string; name: string; created_at: number; last_used_at: number | null }>()).results;
   const base = `/admin/users/${enc(id)}`;
-  const credRows = creds.map((k) => `<tr><td>${esc(k.name)}</td><td>${fmt(k.created_at)}</td><td>${fmt(k.last_used_at)}</td><td><form class="inline" method="post" action="${base}/passkeys/${enc(k.id)}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`).join("");
+  const credRows = creds.map((k) => `<tr><td>${esc(k.name)}</td><td class="mono">${fmt(k.created_at)}</td><td class="mono">${fmt(k.last_used_at)}</td><td><form class="inline" method="post" action="${base}/passkeys/${enc(k.id)}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`).join("");
   const ttl = TTLS.map(([s, l]) => `<option value="${s}">${l}</option>`).join("");
   const disabled = u.disabled_at !== null;
   return page(c, u.username, `<h1>${esc(u.username)}${disabled ? ' <span class="muted">(disabled)</span>' : ""}</h1>${flash(c)}
@@ -330,7 +330,7 @@ async function clientsList(c: C) {
       uris = JSON.parse(k.redirect_uris);
     } catch {}
     const base = `/admin/clients/${enc(k.id)}`;
-    return `<tr><td>${esc(k.name)}<br><span class="muted">${esc(k.id)}</span></td><td>${uris.map(esc).join("<br>")}</td><td>${esc(k.groups ?? "All users")}</td>
+    return `<tr><td>${esc(k.name)}<br><span class="muted mono">${esc(k.id)}</span></td><td class="mono">${uris.map(esc).join("<br>")}</td><td>${esc(k.groups ?? "All users")}</td>
 <td class="actions"><a href="${base}/edit">Edit</a><form class="inline" method="post" action="${base}/rotate">${confirmBox}${btn("Rotate secret")}</form><form class="inline" method="post" action="${base}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`;
   }).join("");
   return page(c, "Clients", `<h1>Clients</h1>${flash(c)}
@@ -345,7 +345,7 @@ async function clientEditPage(c: C) {
   try {
     uris = JSON.parse(k.redirect_uris);
   } catch {}
-  return page(c, "Edit client", `<h1>Edit ${esc(k.name)}</h1><p class="muted">Client id: ${esc(c.m[0])}</p>
+  return page(c, "Edit client", `<h1>Edit ${esc(k.name)}</h1><p class="muted">Client id: <span class="mono">${esc(c.m[0])}</span></p>
 <section class="card"><form class="stack" method="post" action="/admin/clients/${enc(c.m[0])}/edit">${clientForm(k.name, uris.join("\n"), await clientGroupRows(c.env, c.m[0]))}${btn("Save", "btn-primary")}</form></section>`);
 }
 
@@ -395,7 +395,7 @@ async function clientDelete(c: C) {
 
 async function keysList(c: C) {
   const { results } = await c.env.DB.prepare("SELECT key_hash, name, created_at FROM api_keys ORDER BY created_at, key_hash").all<{ key_hash: string; name: string; created_at: number }>();
-  const rows = results.map((k) => `<tr><td>${esc(k.name)}</td><td>${fmt(k.created_at)}</td><td><form class="inline" method="post" action="/admin/api-keys/${enc(k.key_hash)}/delete">${confirmBox}${btn("Revoke", "btn-danger")}</form></td></tr>`).join("");
+  const rows = results.map((k) => `<tr><td>${esc(k.name)}</td><td class="mono">${fmt(k.created_at)}</td><td><form class="inline" method="post" action="/admin/api-keys/${enc(k.key_hash)}/delete">${confirmBox}${btn("Revoke", "btn-danger")}</form></td></tr>`).join("");
   return page(c, "API keys", `<h1>API keys</h1>${flash(c)}
 <div class="table-wrap"><table><thead><tr><th>Name</th><th>Created</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="muted">No API keys.</td></tr>'}</tbody></table></div>
 <section class="card"><h2>Create API key</h2><form class="stack" method="post" action="/admin/api-keys">${field("Name", text("name", "", 'required maxlength="64"'))}${btn("Create API key", "btn-primary")}</form></section>`);

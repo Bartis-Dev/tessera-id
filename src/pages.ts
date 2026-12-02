@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { destroySession, getSession, sameOrigin, type User } from "./session";
+import { LOGO_MINI_SVG, LOGO_SVG } from "./logo";
 import { esc, html, noStore, readForm, redirect } from "./util";
 
 type Ctx = ExecutionContext;
@@ -11,12 +12,33 @@ export function safeReturn(raw: string | null): string {
   return "/account";
 }
 
+const CONTRACT = `<!--
+THESIS: a passkey is half of a broken Roman token; the sign-in page shows the token and asks you to show your half. Refuses the generic centered white login card with a blue button.
+OWN-WORLD: dark console (ground #0b0d0e, panel #121516, data panel #0f1213, hairlines #232829), Hanken Grotesk text, JetBrains Mono only for data (hosts, ids, scopes, dates, secrets, URLs), one action colour verde #4f9a76 on ink #06110b; the mosaic token (ochre/marble left, verde/pompeii right) is the only place the Roman colours appear.
+STORY: a member lands from an app, sees which app asks and what it will receive, presses one button, the token halves join, they are back in the app.
+FIRST VIEWPORT: centered 460px column: mini mark + "Tessera" left, instance host in mono right; card with the full token (96px) beside "<App> asks you to sign in", heading "Show your half.", lead, full-width verde button; request details in the data panel at the bottom of the card; recovery hint under the card.
+FORM: mosaic console, owner pick M3 (mix of directions B and C), seed key 532bbdb4 (user-pinned directions override the roll).
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+-->`;
+
+// Set once per request by the Worker entry so layout() can show the instance host without every caller passing it.
+let instanceHost = "";
+export function setInstanceHost(issuer: string): void {
+  try {
+    instanceHost = new URL(issuer).host;
+  } catch {
+    instanceHost = "";
+  }
+}
+
 export function layout(title: string, body: string, user?: User): string {
-  const bar = user
-    ? `<header class="bar"><a class="brand" href="/account">Tessera</a><nav class="bar-nav">${
+  const host = instanceHost ? `<span class="host">${esc(instanceHost)}</span>` : "";
+  const brand = `<a class="brand" href="/">${LOGO_MINI_SVG}Tessera</a>`;
+  const top = user
+    ? `<header class="top">${brand}<nav class="top-nav" aria-label="Account">${host}<span class="who">${esc(user.first_name)}</span><a href="/account">Your passkeys</a>${
         user.is_admin ? '<a href="/admin">Admin</a>' : ""
-      }<span class="muted">${esc(user.first_name)}</span><form method="post" action="/signout"><button class="btn btn-quiet" type="submit">Sign out</button></form></nav></header>`
-    : "";
+      }<form method="post" action="/signout"><button class="btn btn-quiet" type="submit">Sign out</button></form></nav></header>`
+    : `<header class="top">${brand}${host}</header>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -24,36 +46,70 @@ export function layout(title: string, body: string, user?: User): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/hanken-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-${bar}
-<main class="${user ? "page" : "center"}">
+${CONTRACT}
+<div class="shell${user ? " wide" : ""}">
+${top}
+<main>
 ${body}
 </main>
+</div>
 </body>
 </html>`;
 }
 
 export function errorPage(message: string, status: number): Response {
-  return noStore(html(layout("Error", `<section class="card"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><p><a href="/account">Back to your account</a></p></section>`), status));
+  return noStore(html(layout("Error", `<section class="card flush"><div class="band small">${LOGO_SVG}</div><div class="card-body"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><a class="btn btn-block" href="/account">Back to your account</a></div></section>`), status));
 }
 
 const FLASH: Record<string, string> = { renamed: "Passkey renamed.", deleted: "Passkey deleted.", added: "Passkey added." };
 
 export const fmt = (t: number | null) => (t === null ? "Never" : new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC");
 
-function signin(req: Request): Response {
+const SCOPE_TAGS: Record<string, string> = { openid: "identity", profile: "name", email: "email", groups: "groups" };
+
+// The authorize request behind the sign-in: which application asks, where it returns to, what it receives.
+async function requester(env: Env, ret: string): Promise<{ name: string; host: string; shares: string[] } | null> {
+  const u = new URL(ret, "https://x.invalid");
+  if (u.pathname !== "/authorize") return null;
+  const id = u.searchParams.get("client_id");
+  if (!id) return null;
+  const row = await env.DB.prepare("SELECT name FROM clients WHERE id = ?1").bind(id).first<{ name: string }>();
+  if (!row) return null;
+  let host = "";
+  try {
+    host = new URL(u.searchParams.get("redirect_uri") ?? "").host;
+  } catch {}
+  const shares = [...new Set((u.searchParams.get("scope") ?? "").split(/\s+/).map((x) => SCOPE_TAGS[x]).filter(Boolean))];
+  return { name: row.name, host, shares };
+}
+
+async function signin(req: Request, env: Env): Promise<Response> {
   const ret = safeReturn(new URL(req.url).searchParams.get("return"));
+  const app = await requester(env, ret);
+  const band = app ? `<p><b>${esc(app.name)}</b><br>asks you to sign in</p>` : `<p>Sign in to <b>Tessera</b></p>`;
+  const rows = app
+    ? `<dl class="data"><dt>Application</dt><dd>${esc(app.name)}</dd>${app.host ? `<dt>Returns to</dt><dd>${esc(app.host)}</dd>` : ""}${
+        app.shares.length ? `<dt>Shares</dt><dd>${app.shares.map((t) => `<span class="tag">${t}</span>`).join("")}</dd>` : ""
+      }<dt>Protection</dt><dd>PKCE S256 \u00b7 single-use code</dd></dl>`
+    : "";
   return noStore(html(
     layout(
       "Sign in",
-      `<section class="card">
-<h1>Sign in</h1>
-<p class="muted">Use your passkey to continue.</p>
+      `<section class="card flush">
+<div class="band">${LOGO_SVG}${band}</div>
+<div class="card-body">
+<h1>Show your half.</h1>
+<p class="lead">${app ? "Your passkey completes the token. Nothing is shared until you confirm." : "Your passkey completes the token."}</p>
 <div class="alert" role="alert" hidden></div>
-<button class="btn btn-primary btn-block" id="signin" type="button" data-return="${esc(ret)}">Sign in with passkey</button>
+<button class="btn btn-primary btn-block btn-lg" id="signin" type="button" data-return="${esc(ret)}">Sign in with passkey</button>
+</div>
+${rows}
 </section>
+<p class="under">No passkey here? Ask your admin for a sign-in link.</p>
 <script src="/webauthn.umd.js" defer></script>
 <script src="/passkey.js" defer></script>`,
     ),
@@ -70,8 +126,8 @@ async function account(req: Request, env: Env): Promise<Response> {
     .bind(s.user.id).all<Cred>();
   const rows = results.map((c) => `<tr>
 <td>${esc(c.name)}</td>
-<td>${fmt(c.created_at)}</td>
-<td>${fmt(c.last_used_at)}</td>
+<td class="mono">${fmt(c.created_at)}</td>
+<td class="mono">${fmt(c.last_used_at)}</td>
 <td class="actions">
 <form class="inline" method="post" action="/account/passkeys/${esc(encodeURIComponent(c.id))}/rename"><input type="text" name="name" value="${esc(c.name)}" maxlength="64" required aria-label="Passkey name"><button class="btn" type="submit">Rename</button></form>
 <form class="inline" method="post" action="/account/passkeys/${esc(encodeURIComponent(c.id))}/delete"><label class="check"><input type="checkbox" name="confirm" value="1" required> I understand</label><button class="btn btn-danger" type="submit">Delete</button></form>
@@ -154,7 +210,7 @@ async function signout(req: Request, env: Env): Promise<Response> {
 
 export const pageRoutes: [string, RegExp, (req: Request, env: Env, ctx: Ctx, m: Match) => Response | Promise<Response>][] = [
   ["GET", /^\/$/, () => redirect("/account")],
-  ["GET", /^\/signin$/, (req) => signin(req)],
+  ["GET", /^\/signin$/, (req, env) => signin(req, env)],
   ["GET", /^\/account$/, (req, env) => account(req, env)],
   ["POST", /^\/account\/passkeys\/([^/]+)\/rename$/, (req, env, _c, m) => manage(req, env, m, "rename")],
   ["POST", /^\/account\/passkeys\/([^/]+)\/delete$/, (req, env, _c, m) => manage(req, env, m, "delete")],
