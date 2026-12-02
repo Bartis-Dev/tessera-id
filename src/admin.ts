@@ -26,7 +26,7 @@ const dec = (s: string) => {
 };
 const enc = encodeURIComponent;
 const bad = (msg: string, status = 400) => errorPage(msg, status);
-const page = (c: C, title: string, body: string, status = 200) => noStore(html(layout(title, nav(c.req) + body, c.admin), status));
+const page = (c: C, title: string, body: string, status = 200) => noStore(html(layout(title, nav(c.req) + body, c.admin, "admin"), status));
 const done = (to: string, ok: string) => redirect(`${to}${to.includes("?") ? "&" : "?"}ok=${ok}`, 303);
 const flash = (c: C) => (OK[c.q.get("ok") ?? ""] ? `<p class="notice" role="status">${OK[c.q.get("ok")!]}</p>` : "");
 
@@ -119,7 +119,7 @@ ${field("Last name", text("last_name", u?.last_name ?? "", 'maxlength="100"'))}
 
 async function usersList(c: C) {
   const { results } = await c.env.DB.prepare("SELECT id, username, email, first_name, last_name, is_admin, disabled_at FROM users ORDER BY username, id").all<User>();
-  const rows = results.map((u) => `<tr><td><a href="/admin/users/${enc(u.id)}">${esc(u.username)}</a></td><td>${esc(`${u.first_name} ${u.last_name ?? ""}`.trim())}</td><td>${esc(u.email ?? "")}</td><td>${u.is_admin ? "Admin" : "User"}</td><td>${u.disabled_at === null ? "Active" : "Disabled"}</td></tr>`).join("");
+  const rows = results.map((u) => `<tr><td data-label="Username"><a href="/admin/users/${enc(u.id)}">${esc(u.username)}</a></td><td data-label="Name">${esc(`${u.first_name} ${u.last_name ?? ""}`.trim())}</td><td data-label="Email">${esc(u.email ?? "")}</td><td data-label="Role">${u.is_admin ? "Admin" : "User"}</td><td data-label="Status">${u.disabled_at === null ? "Active" : "Disabled"}</td></tr>`).join("");
   return page(c, "Users", `<h1>Users</h1>${flash(c)}
 <div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
 <section class="card"><h2>Create user</h2><form class="stack" method="post" action="/admin/users">${userForm()}${btn("Create user", "btn-primary")}</form></section>`);
@@ -150,7 +150,7 @@ async function userPage(c: C) {
   const creds = (await c.env.DB.prepare("SELECT id, name, created_at, last_used_at FROM credentials WHERE user_id = ?1 ORDER BY created_at, id").bind(id)
     .all<{ id: string; name: string; created_at: number; last_used_at: number | null }>()).results;
   const base = `/admin/users/${enc(id)}`;
-  const credRows = creds.map((k) => `<tr><td>${esc(k.name)}</td><td class="mono">${fmt(k.created_at)}</td><td class="mono">${fmt(k.last_used_at)}</td><td><form class="inline" method="post" action="${base}/passkeys/${enc(k.id)}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`).join("");
+  const credRows = creds.map((k) => `<tr><td data-label="Name">${esc(k.name)}</td><td data-label="Added" class="mono">${fmt(k.created_at)}</td><td data-label="Last used" class="mono">${fmt(k.last_used_at)}</td><td data-label="Actions"><form class="inline" method="post" action="${base}/passkeys/${enc(k.id)}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`).join("");
   const ttl = TTLS.map(([s, l]) => `<option value="${s}">${l}</option>`).join("");
   const disabled = u.disabled_at !== null;
   return page(c, u.username, `<h1>${esc(u.username)}${disabled ? ' <span class="muted">(disabled)</span>' : ""}</h1>${flash(c)}
@@ -247,7 +247,7 @@ const GROUP_HINT = "Group names use lowercase letters, digits, _ and -, start wi
 async function groupsList(c: C) {
   const { results } = await c.env.DB.prepare("SELECT g.id, g.name, (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS n FROM groups g ORDER BY g.name")
     .all<{ id: string; name: string; n: number }>();
-  const rows = results.map((g) => `<tr><td><a href="/admin/groups/${enc(g.id)}">${esc(g.name)}</a></td><td>${g.n}</td></tr>`).join("");
+  const rows = results.map((g) => `<tr><td data-label="Name"><a href="/admin/groups/${enc(g.id)}">${esc(g.name)}</a></td><td data-label="Members">${g.n}</td></tr>`).join("");
   return page(c, "Groups", `<h1>Groups</h1>${flash(c)}
 <div class="table-wrap"><table><thead><tr><th>Name</th><th>Members</th></tr></thead><tbody>${rows || '<tr><td colspan="2" class="muted">No groups yet.</td></tr>'}</tbody></table></div>
 <section class="card"><h2>Create group</h2><form class="stack" method="post" action="/admin/groups">${field("Name", text("name", "", 'required maxlength="63"'))}${btn("Create group", "btn-primary")}</form></section>`);
@@ -309,10 +309,13 @@ async function groupDelete(c: C) {
 
 // ---- clients ----
 
-const clientForm = (name: string, uris: string, gs: { id: string; label: string; on: boolean }[]) =>
+const clientForm = (name: string, uris: string, gs: { id: string; label: string; on: boolean }[], create = false) =>
   `${field("Name", text("name", name, 'required maxlength="64"'))}
 ${field("Redirect URIs (one per line, https or http://localhost)", `<textarea name="redirect_uris" rows="4" required>${esc(uris)}</textarea>`)}
-<div class="field">Allowed groups${gs.length ? checks("g", gs) : '<span class="muted">No groups yet.</span>'}<span>No group selected: every user can sign in to this application.</span></div>`;
+<div class="field">Allowed groups${gs.length ? checks("g", gs) : '<span class="muted">No groups yet.</span>'}${
+    create ? "<span>If no group is selected, every user can sign in to this application.</span>"
+      : gs.some((g) => g.on) ? "" : "<span>No group selected: every user can sign in to this application.</span>"
+  }</div>`;
 
 const clientGroupRows = async (env: Env, clientId: string) =>
   (await env.DB.prepare("SELECT g.id, g.name AS label, cg.client_id IS NOT NULL AS on_ FROM groups g LEFT JOIN client_groups cg ON cg.group_id = g.id AND cg.client_id = ?1 ORDER BY g.name")
@@ -330,12 +333,12 @@ async function clientsList(c: C) {
       uris = JSON.parse(k.redirect_uris);
     } catch {}
     const base = `/admin/clients/${enc(k.id)}`;
-    return `<tr><td>${esc(k.name)}<br><span class="muted mono">${esc(k.id)}</span></td><td class="mono">${uris.map(esc).join("<br>")}</td><td>${esc(k.groups ?? "All users")}</td>
-<td class="actions"><a href="${base}/edit">Edit</a><form class="inline" method="post" action="${base}/rotate">${confirmBox}${btn("Rotate secret")}</form><form class="inline" method="post" action="${base}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`;
+    return `<tr><td data-label="Client">${esc(k.name)}<br><span class="muted mono">${esc(k.id)}</span></td><td data-label="Redirect URIs" class="mono">${uris.map(esc).join("<br>")}</td><td data-label="Allowed groups">${esc(k.groups ?? "All users")}</td>
+<td data-label="Actions" class="actions"><a class="btn" href="${base}/edit">Edit</a><form class="inline" method="post" action="${base}/rotate">${confirmBox}${btn("Rotate secret")}</form><form class="inline" method="post" action="${base}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`;
   }).join("");
   return page(c, "Clients", `<h1>Clients</h1>${flash(c)}
 <div class="table-wrap"><table><thead><tr><th>Client</th><th>Redirect URIs</th><th>Allowed groups</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">No clients yet.</td></tr>'}</tbody></table></div>
-<section class="card"><h2>Create client</h2><form class="stack" method="post" action="/admin/clients">${clientForm("", "", gs)}${btn("Create client", "btn-primary")}</form></section>`);
+<section class="card"><h2>Create client</h2><form class="stack" method="post" action="/admin/clients">${clientForm("", "", gs, true)}${btn("Create client", "btn-primary")}</form></section>`);
 }
 
 async function clientEditPage(c: C) {
@@ -395,7 +398,7 @@ async function clientDelete(c: C) {
 
 async function keysList(c: C) {
   const { results } = await c.env.DB.prepare("SELECT key_hash, name, created_at FROM api_keys ORDER BY created_at, key_hash").all<{ key_hash: string; name: string; created_at: number }>();
-  const rows = results.map((k) => `<tr><td>${esc(k.name)}</td><td class="mono">${fmt(k.created_at)}</td><td><form class="inline" method="post" action="/admin/api-keys/${enc(k.key_hash)}/delete">${confirmBox}${btn("Revoke", "btn-danger")}</form></td></tr>`).join("");
+  const rows = results.map((k) => `<tr><td data-label="Name">${esc(k.name)}</td><td data-label="Created" class="mono">${fmt(k.created_at)}</td><td data-label="Actions"><form class="inline" method="post" action="/admin/api-keys/${enc(k.key_hash)}/delete">${confirmBox}${btn("Revoke", "btn-danger")}</form></td></tr>`).join("");
   return page(c, "API keys", `<h1>API keys</h1>${flash(c)}
 <div class="table-wrap"><table><thead><tr><th>Name</th><th>Created</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="muted">No API keys.</td></tr>'}</tbody></table></div>
 <section class="card"><h2>Create API key</h2><form class="stack" method="post" action="/admin/api-keys">${field("Name", text("name", "", 'required maxlength="64"'))}${btn("Create API key", "btn-primary")}</form></section>`);

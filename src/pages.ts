@@ -31,13 +31,15 @@ export function setInstanceHost(issuer: string): void {
   }
 }
 
-export function layout(title: string, body: string, user?: User): string {
+export function layout(title: string, body: string, user?: User, current?: "account" | "admin"): string {
   const host = instanceHost ? `<span class="host">${esc(instanceHost)}</span>` : "";
   const brand = `<a class="brand" href="/">${LOGO_MINI_SVG}Tessera</a>`;
   const top = user
-    ? `<header class="top">${brand}<nav class="top-nav" aria-label="Account">${host}<span class="who">${esc(user.first_name)}</span><a href="/account">Your passkeys</a>${
-        user.is_admin ? '<a href="/admin">Admin</a>' : ""
-      }<form method="post" action="/signout"><button class="btn btn-quiet" type="submit">Sign out</button></form></nav></header>`
+    ? `<header class="top">${brand}<nav class="top-nav" aria-label="Account">${host}<div class="top-links"><span class="who">${esc(user.first_name)}</span><a href="/account"${
+        current === "account" ? ' aria-current="page"' : ""
+      }>Your passkeys</a>${
+        user.is_admin ? `<a href="/admin"${current === "admin" ? ' aria-current="page"' : ""}>Admin</a>` : ""
+      }</div><form method="post" action="/signout"><button class="btn btn-quiet" type="submit">Sign out</button></form></nav></header>`
     : `<header class="top">${brand}${host}</header>`;
   return `<!doctype html>
 <html lang="en">
@@ -62,7 +64,7 @@ ${body}
 }
 
 export function errorPage(message: string, status: number): Response {
-  return noStore(html(layout("Error", `<section class="card flush"><div class="band small">${LOGO_SVG}</div><div class="card-body"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><a class="btn btn-block" href="/account">Back to your account</a></div></section>`), status));
+  return noStore(html(layout("Error", `<section class="card flush"><div class="band">${LOGO_SVG}</div><div class="card-body"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><a class="btn btn-block" href="/account">Back to your account</a></div></section>`), status));
 }
 
 const FLASH: Record<string, string> = { renamed: "Passkey renamed.", deleted: "Passkey deleted.", added: "Passkey added." };
@@ -125,10 +127,10 @@ async function account(req: Request, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare("SELECT id, name, created_at, last_used_at FROM credentials WHERE user_id = ?1 ORDER BY created_at, id")
     .bind(s.user.id).all<Cred>();
   const rows = results.map((c) => `<tr>
-<td>${esc(c.name)}</td>
-<td class="mono">${fmt(c.created_at)}</td>
-<td class="mono">${fmt(c.last_used_at)}</td>
-<td class="actions">
+<td data-label="Name">${esc(c.name)}</td>
+<td data-label="Added" class="mono">${fmt(c.created_at)}</td>
+<td data-label="Last used" class="mono">${fmt(c.last_used_at)}</td>
+<td data-label="Actions" class="actions">
 <form class="inline" method="post" action="/account/passkeys/${esc(encodeURIComponent(c.id))}/rename"><input type="text" name="name" value="${esc(c.name)}" maxlength="64" required aria-label="Passkey name"><button class="btn" type="submit">Rename</button></form>
 <form class="inline" method="post" action="/account/passkeys/${esc(encodeURIComponent(c.id))}/delete"><label class="check"><input type="checkbox" name="confirm" value="1" required> I understand</label><button class="btn btn-danger" type="submit">Delete</button></form>
 </td>
@@ -154,6 +156,7 @@ ${q.get("new") === "1" ? '<p class="notice">Add a passkey now so you can sign in
 <script src="/webauthn.umd.js" defer></script>
 <script src="/passkey.js" defer></script>`,
       s.user,
+      "account",
     ),
   ));
 }

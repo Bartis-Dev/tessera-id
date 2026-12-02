@@ -243,13 +243,15 @@ it("client group labels: empty means all users, hint on the forms", async () => 
   await post("/admin/clients", { name: "Open", redirect_uris: "https://a.test/cb" });
   await post("/admin/clients", { name: "Closed", redirect_uris: "https://b.test/cb", g });
   const t = await (await get("/admin/clients")).text();
-  expect(t).toContain("<td>All users</td>");
+  expect(t).toContain('<td data-label="Allowed groups">All users</td>');
   expect(t).not.toContain("denied");
-  expect(t).toContain("<td>team</td>");
+  expect(t).toContain('<td data-label="Allowed groups">team</td>');
   const hint = "No group selected: every user can sign in to this application.";
-  expect(t).toContain(hint);
+  expect(t).toContain("If no group is selected, every user can sign in to this application.");
   const id = (await env.DB.prepare("SELECT id FROM clients WHERE name = 'Open'").first<{ id: string }>())!.id;
   expect(await (await get(`/admin/clients/${id}/edit`)).text()).toContain(hint);
+  const closed = (await env.DB.prepare("SELECT id FROM clients WHERE name = 'Closed'").first<{ id: string }>())!.id;
+  expect(await (await get(`/admin/clients/${closed}/edit`)).text()).not.toContain(hint);
 });
 
 it("client edit updates URIs and groups; invalid input changes nothing; secret untouched", async () => {

@@ -76,7 +76,7 @@ a:focus-visible { outline: 2px solid var(--act); outline-offset: 3px; border-rad
 
 .muted { color: var(--muted); }
 .mono, code { font-family: var(--mono); font-size: 0.8125rem; }
-.mono { overflow-wrap: anywhere; }
+.mono { overflow-wrap: break-word; }
 
 /* Top row */
 .top { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); flex-wrap: wrap; margin-bottom: var(--s5); }
@@ -86,9 +86,12 @@ a:focus-visible { outline: 2px solid var(--act); outline-offset: 3px; border-rad
 .host { font: 400 0.75rem var(--mono); color: var(--muted); }
 .top-nav { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; font-size: 0.875rem; }
 .top-nav form { margin: 0; }
+.top-links { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
 .top-nav a { color: var(--muted); text-decoration: none; }
-.top-nav a:hover { color: var(--text); text-decoration: underline; }
-.top-nav .who { color: var(--text); font-weight: 500; }
+.top-nav a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.top-nav a[aria-current="page"] { color: var(--text); }
+.top-nav .who { color: var(--muted); }
+.top-nav .btn-quiet { padding: 0; }
 
 /* Cards */
 .card {
@@ -287,7 +290,21 @@ form.stack .btn { justify-self: start; }
   .card-body h1 { font-size: 1.625rem; }
   .card { padding: var(--s4); }
   .card.flush { padding: 0; }
+
+  /* Header: row 1 mark + sign out, row 2 links. */
+  .top-nav { display: contents; }
   .top-nav .host { display: none; }
+  .top-nav form { order: 1; }
+  .top-links { order: 2; flex-basis: 100%; }
+
+  /* Tables become label-above-value lists. */
+  .table-wrap table, .table-wrap tbody, .table-wrap tr, .table-wrap td { display: block; }
+  .table-wrap thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-wrap tr { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
+  .table-wrap tbody tr:last-child { border-bottom: 0; }
+  .table-wrap td { padding: var(--s1) 0; border: 0; }
+  .table-wrap td.mono, .table-wrap td .mono { font-size: 0.75rem; }
+  .table-wrap td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.8125rem; }
 }
 
 @media (max-width: 420px) {
