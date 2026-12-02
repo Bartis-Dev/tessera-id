@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { destroySession, getSession, sameOrigin, type User } from "./session";
-import { LOGO_MINI_SVG, LOGO_SVG } from "./logo";
+import { LOGO_MINI_SVG } from "./logo";
 import { esc, html, noStore, readForm, redirect } from "./util";
 
 type Ctx = ExecutionContext;
@@ -64,7 +64,7 @@ ${body}
 }
 
 export function errorPage(message: string, status: number): Response {
-  return noStore(html(layout("Error", `<section class="card flush"><div class="band">${LOGO_SVG}</div><div class="card-body"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><a class="btn btn-block" href="/account">Back to your account</a></div></section>`), status));
+  return noStore(html(layout("Error", `<section class="card flush"><div class="card-body"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><a class="btn btn-block" href="/account">Back to your account</a></div></section>`), status));
 }
 
 const FLASH: Record<string, string> = { renamed: "Passkey renamed.", deleted: "Passkey deleted.", added: "Passkey added." };
@@ -92,7 +92,7 @@ async function requester(env: Env, ret: string): Promise<{ name: string; host: s
 async function signin(req: Request, env: Env): Promise<Response> {
   const ret = safeReturn(new URL(req.url).searchParams.get("return"));
   const app = await requester(env, ret);
-  const band = app ? `<p><b>${esc(app.name)}</b><br>asks you to sign in</p>` : `<p>Sign in to <b>Tessera</b></p>`;
+  const band = app ? `<p><b>${esc(app.name)}</b> asks you to sign in</p>` : `<p>Sign in to <b>Tessera</b></p>`;
   const rows = app
     ? `<dl class="data"><dt>Application</dt><dd>${esc(app.name)}</dd>${app.host ? `<dt>Returns to</dt><dd>${esc(app.host)}</dd>` : ""}${
         app.shares.length ? `<dt>Shares</dt><dd>${app.shares.map((t) => `<span class="tag">${t}</span>`).join("")}</dd>` : ""
@@ -102,7 +102,7 @@ async function signin(req: Request, env: Env): Promise<Response> {
     layout(
       "Sign in",
       `<section class="card flush">
-<div class="band">${LOGO_SVG}${band}</div>
+<div class="band">${band}</div>
 <div class="card-body">
 <h1>Show your half.</h1>
 <p class="lead">${app ? "Your passkey completes the token. Nothing is shared until you confirm." : "Your passkey completes the token."}</p>

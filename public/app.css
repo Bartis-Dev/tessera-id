@@ -109,12 +109,11 @@ a.card { display: block; text-decoration: none; transition: border-color 0.15s, 
 a.card:hover { border-color: var(--line-strong); background: var(--hover); }
 
 .band { padding: var(--s5) var(--s5) 0; padding-top: 28px; display: flex; align-items: flex-end; gap: 20px; }
-.band svg { width: 96px; height: auto; flex: none; overflow: visible; }
-.band.small svg { width: 56px; }
 .band p { margin: 0 0 var(--s1); font-size: 0.875rem; color: var(--muted); }
 .band b { color: var(--text); font-weight: 500; }
-.band .tr { transition: transform 420ms var(--ease); }
-.band svg.joined .tr { transform: translateX(-24px); }
+.brand svg { overflow: visible; }
+.brand .tr { transition: transform 420ms var(--ease); }
+.brand svg.joined .tr { transform: translateX(-8px); }
 .card-body { padding: var(--s5) 28px 28px; }
 .card-body h1 { font-size: 1.875rem; line-height: 1.12; margin-bottom: 10px; }
 .card-body .lead { color: var(--muted); margin: 0 0 var(--s5); }

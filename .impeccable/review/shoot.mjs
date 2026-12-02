@@ -85,7 +85,7 @@ try {
   const jp = await jctx.newPage();
   await jp.goto(BASE + pages.signin);
   await jp.evaluate(() => document.fonts.ready);
-  await jp.evaluate(() => document.querySelector(".band svg").classList.add("joined"));
+  await jp.evaluate(() => document.querySelector(".brand svg").classList.add("joined"));
   await jp.waitForTimeout(700);
   await jp.screenshot({ path: `${out}signin-joined-desktop.png`, fullPage: true });
   await browser.close();
