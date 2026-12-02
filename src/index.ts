@@ -55,7 +55,12 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    return withSecurityHeaders(await route(req, env, ctx));
+    try {
+      return withSecurityHeaders(await route(req, env, ctx));
+    } catch (e) {
+      console.error("unhandled error:", e instanceof Error ? e.message : String(e));
+      return withSecurityHeaders(errorPage("Something went wrong. Please try again.", 500));
+    }
   },
   async scheduled(_c, env): Promise<void> {
     const n = now();

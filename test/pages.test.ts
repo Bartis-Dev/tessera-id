@@ -159,3 +159,15 @@ it("pages are no-store and ?ok=added shows its flash", async () => {
   expect(r.headers.get("cache-control")).toBe("no-store");
   expect(await r.text()).toContain("Passkey added.");
 });
+
+it("deleting a passkey signs out the other sessions but not the current one", async () => {
+  await seedCred("c1", U1, "a");
+  await seedCred("c2", U1, "b");
+  const cookie = await createSession(env, U1, true);
+  await createSession(env, U1, true);
+  await createSession(env, U2, true);
+  expect((await post("/account/passkeys/c1/delete", { confirm: "1" }, { cookie })).status).toBe(303);
+  expect((await env.DB.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id=?1").bind(U1).first<any>()).n).toBe(1);
+  expect((await env.DB.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id=?1").bind(U2).first<any>()).n).toBe(1);
+  expect((await get("/account", cookie)).status).toBe(200);
+});

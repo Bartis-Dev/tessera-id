@@ -216,3 +216,11 @@ it("rejects oversized and malformed JSON bodies", async () => {
   expect((await post("/webauthn/login/verify", null, { raw: JSON.stringify({ a: "x".repeat(70000) }) })).status).toBe(413);
   await failed(await post("/webauthn/login/verify", [1]));
 });
+
+it("refuses register options when the user already has 20 passkeys", async () => {
+  for (let i = 0; i < 20; i++) await env.DB.prepare("INSERT INTO credentials (id, user_id, public_key, name, created_at) VALUES (?1, ?2, x'00', 'k', 1)").bind("k" + i, U1).run();
+  const cookie = await createSession(env, U1, false);
+  const res = await post("/webauthn/register/options", {}, { cookie });
+  expect(res.status).toBe(400);
+  expect(await res.json()).toEqual({ error: "You can have at most 20 passkeys." });
+});

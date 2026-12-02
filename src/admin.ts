@@ -231,7 +231,9 @@ async function passkeyDelete(c: C) {
   const [id, cid] = c.m;
   if (c.form.get("confirm") !== "1") return bad("Please confirm the deletion.");
   const r = await c.env.DB.prepare("DELETE FROM credentials WHERE id = ?1 AND user_id = ?2").bind(cid, id).run();
-  return r.meta.changes ? done(`/admin/users/${enc(id)}`, "deleted") : bad("Passkey not found", 404);
+  if (!r.meta.changes) return bad("Passkey not found", 404);
+  await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(id).run();
+  return done(`/admin/users/${enc(id)}`, "deleted");
 }
 
 // ---- groups ----

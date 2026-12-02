@@ -294,3 +294,13 @@ it("oversized admin POST is 413 with no-store", async () => {
   expect(r.status).toBe(413);
   expect(r.headers.get("cache-control")).toBe("no-store");
 });
+
+it("admin deleting a passkey signs the user out everywhere", async () => {
+  const u = await seedUser({ username: "bob" });
+  await env.DB.prepare("INSERT INTO credentials (id, user_id, public_key, name, created_at) VALUES ('c1', ?1, x'00', 'p', 1)").bind(u).run();
+  await createSession(env, u, true);
+  await createSession(env, u, true);
+  expect((await post(`/admin/users/${u}/passkeys/c1/delete`, { confirm: "1" })).status).toBe(303);
+  expect(await count("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?1", u)).toBe(0);
+  expect(await count("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?1", admin)).toBe(1);
+});

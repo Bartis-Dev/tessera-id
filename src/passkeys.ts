@@ -86,10 +86,13 @@ async function loginVerify(req: Request, env: Env): Promise<Response> {
   return json({ ok: true }, 200, { "set-cookie": await createSession(env, user.id, true) });
 }
 
+const MAX_PASSKEYS = 20;
+
 async function registerOptions(req: Request, env: Env): Promise<Response> {
   const s = await getSession(env, req);
   if (!s) return json({ error: "Not signed in" }, 401);
   const { results } = await env.DB.prepare("SELECT id, transports FROM credentials WHERE user_id = ?1").bind(s.user.id).all<{ id: string; transports: string | null }>();
+  if (results.length >= MAX_PASSKEYS) return json({ error: `You can have at most ${MAX_PASSKEYS} passkeys.` }, 400);
   const options = await generateRegistrationOptions({
     rpName: env.RP_NAME,
     rpID: env.RP_ID,

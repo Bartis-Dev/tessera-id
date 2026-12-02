@@ -4,6 +4,7 @@ import { json, newId, now, readJson, sha256 } from "./util";
 
 type Handler = (req: Request, env: Env, m: RegExpMatchArray) => Promise<Response>;
 
+const apiGroups = (env: Env) => new Set(env.API_GROUPS.split(",").map((g) => g.trim()).filter(Boolean));
 const err = (message: string, status: number) => json({ error: message }, status);
 export const USERNAME = /^[A-Za-z0-9_.@-]{1,64}$/;
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -86,8 +87,10 @@ async function setMembers(req: Request, env: Env, m: RegExpMatchArray) {
   const b = await body(req);
   const ids = b.userIds;
   if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string")) return err("userIds must be an array of strings", 400);
-  const group = await env.DB.prepare("SELECT 1 FROM groups WHERE id = ?1").bind(m[1]).first();
+  const group = await env.DB.prepare("SELECT name FROM groups WHERE id = ?1").bind(m[1]).first<{ name: string }>();
   if (!group) return err("Group not found", 404);
+  // A leaked API key must not be able to put someone into an admin-ish group (e.g. LabExtend's).
+  if (!apiGroups(env).has(group.name)) return err("group not managed by API keys", 403);
   const unique = [...new Set(ids as string[])];
   // Chunked: D1 allows at most 100 bound parameters per statement.
   const found = new Set<string>();
@@ -114,6 +117,11 @@ async function accessToken(req: Request, env: Env, m: RegExpMatchArray) {
   // A leaked API key must not become an admin session: the link session could register its own passkey.
   if (u.is_admin) return err("cannot create links for admin users", 403);
   if (u.disabled_at !== null) return err("user is disabled", 400);
+  // Links are only for invites: a user with a passkey or outside the API-managed groups could be taken over.
+  const { results: gs } = await env.DB.prepare("SELECT g.name FROM group_members gm JOIN groups g ON g.id = gm.group_id WHERE gm.user_id = ?1").bind(m[1]).all<{ name: string }>();
+  const creds = (await env.DB.prepare("SELECT COUNT(*) AS n FROM credentials WHERE user_id = ?1").bind(m[1]).first<{ n: number }>())!.n;
+  const allowed = apiGroups(env);
+  if (creds > 0 || !gs.every((g) => allowed.has(g.name))) return err("links only for new users of API-managed groups", 403);
   return json({ token: await createLoginLink(env, m[1], ttl) }, 201);
 }
 

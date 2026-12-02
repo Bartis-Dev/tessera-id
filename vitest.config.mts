@@ -18,6 +18,7 @@ export default defineConfig({
           ORIGIN: "https://id.test",
           RP_ID: "id.test",
           RP_NAME: "idp test",
+          API_GROUPS: "filer2",
           SIGNING_KEY: testSigningKey,
           TEST_MIGRATIONS: migrations,
         },

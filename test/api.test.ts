@@ -102,7 +102,7 @@ it("lists groups and shows members", async () => {
 const members = async (g: string) => ((await (await call("GET", `/user-groups/${g}`)).json()) as any).users.map((u: any) => u.username);
 
 it("PUT members replaces the list", async () => {
-  const g = await seedGroup("g");
+  const g = await seedGroup("filer2");
   const [A, B, C] = [await seedUser({ username: "A" }), await seedUser({ username: "B" }), await seedUser({ username: "C" })];
   expect((await call("PUT", `/user-groups/${g}/users`, { userIds: [A, B] })).status).toBe(204);
   expect(await members(g)).toEqual(["A", "B"]);
@@ -113,7 +113,7 @@ it("PUT members replaces the list", async () => {
 });
 
 it("PUT with an unknown id changes nothing; bad input and missing group fail", async () => {
-  const g = await seedGroup("g");
+  const g = await seedGroup("filer2");
   const A = await seedUser({ username: "A" });
   await addMember(g, A);
   const res = await call("PUT", `/user-groups/${g}/users`, { userIds: [A, "ghost"] });
@@ -125,7 +125,7 @@ it("PUT with an unknown id changes nothing; bad input and missing group fail", a
 });
 
 it("PUT handles more than 100 members", async () => {
-  const g = await seedGroup("big");
+  const g = await seedGroup("filer2");
   const ids: string[] = [];
   for (let i = 0; i < 120; i++) ids.push(await seedUser({ username: "m" + i }));
   expect((await call("PUT", `/user-groups/${g}/users`, { userIds: ids })).status).toBe(204);
@@ -171,4 +171,37 @@ it("refuses login links for admins and disabled users", async () => {
   expect(d.status).toBe(400);
   expect(await d.json()).toEqual({ error: "user is disabled" });
   expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM login_links").first<any>()).n).toBe(0);
+});
+
+it("PUT refuses groups outside API_GROUPS and leaves membership alone", async () => {
+  const g = await seedGroup("labextend-admins");
+  const A = await seedUser({ username: "A" });
+  await addMember(g, A);
+  const res = await call("PUT", `/user-groups/${g}/users`, { userIds: [] });
+  expect(res.status).toBe(403);
+  expect(await res.json()).toEqual({ error: "group not managed by API keys" });
+  expect(await members(g)).toEqual(["A"]);
+});
+
+it("links are refused for users with a passkey or in other groups", async () => {
+  const f = await seedGroup("filer2");
+  const other = await seedGroup("labextend-admins");
+  const withKey = await seedUser({ username: "k" });
+  await env.DB.prepare("INSERT INTO credentials (id, user_id, public_key, name, created_at) VALUES ('c1', ?1, x'00', 'p', 1)").bind(withKey).run();
+  const multi = await seedUser({ username: "m" });
+  await addMember(f, multi);
+  await addMember(other, multi);
+  for (const u of [withKey, multi]) {
+    const res = await call("POST", `/users/${u}/one-time-access-token`, { ttl: 60 });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "links only for new users of API-managed groups" });
+  }
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM login_links").first<any>()).n).toBe(0);
+});
+
+it("filer2 invite flow works: create user, add to filer2, create link", async () => {
+  const g = await seedGroup("filer2");
+  const u = (await (await call("POST", "/users", newUser({ username: "invitee" }))).json()) as any;
+  expect((await call("PUT", `/user-groups/${g}/users`, { userIds: [u.id] })).status).toBe(204);
+  expect((await call("POST", `/users/${u.id}/one-time-access-token`, { ttl: 3600 })).status).toBe(201);
 });

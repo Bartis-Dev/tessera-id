@@ -40,7 +40,9 @@ It writes a throwaway `.dev.vars` (test key) and removes it afterwards. CI does 
 
 ## Configuration
 
-Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_ID` (`id.bartis.dev`), `RP_NAME`.
+Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_ID` (`id.bartis.dev`), `RP_NAME`, and `API_GROUPS` (comma-separated group names that API keys may manage, prod: `filer2`).
+
+What API keys can and cannot do: they can read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account or reach LabExtend's groups). Everything else needs the admin UI.
 
 Secrets (Worker secrets, never in git):
 
@@ -61,21 +63,30 @@ Key rotation:
 
 ## Deploy
 
+Staging first, production after. Staging is a separate Worker (`idp-staging`) with its own D1 (`idp-staging`) on `idp-test.bartis.dev` (`env.staging` in `wrangler.jsonc`). Wrangler does not inherit `vars`, `d1_databases` and `ratelimits` into an environment, so they are repeated there; `triggers` (cron), `assets`, `observability`, `compatibility_*` and `workers_dev` are inherited. With environments defined, wrangler asks for an explicit target: use `-e staging` or `--env=""` for production.
+
 ```sh
-npx wrangler d1 create idp --jurisdiction eu      # copy database_id into wrangler.jsonc
-npx wrangler d1 migrations apply idp --remote
-# set SIGNING_KEY (see above)
-npx wrangler deploy
+# staging
+npx wrangler d1 create idp-staging --jurisdiction eu   # copy database_id into env.staging
+npx wrangler d1 migrations apply idp-staging --remote -e staging
+# SIGNING_KEY for staging: same command as below with `-e staging` (use a separate key)
+npx wrangler deploy -e staging
+# production, after staging looks right
+npx wrangler d1 create idp --jurisdiction eu           # copy database_id into the top level
+npx wrangler d1 migrations apply idp --remote --env=""
+npx wrangler deploy --env=""
 ```
 
-The route for `id.bartis.dev` is commented out in `wrangler.jsonc` until cutover (see below). A deployed Worker without the route has no public URL (`workers_dev` is off), which is intended for the test phase on a temporary domain.
+Staging has its own data, so there is nothing to reset: delete and recreate the `idp-staging` database (or just rerun the import) when you want a clean slate. Passkeys are bound to `idp-test.bartis.dev` there.
+
+The route for `id.bartis.dev` is commented out in `wrangler.jsonc` until cutover (see below). A deployed production Worker without the route has no public URL (`workers_dev` is off).
 
 ## Import, cutover and rollback
 
 1. Copy Pocket ID's SQLite file from the volume on the Docker host (v2.19.2 schema; the spike notes in the spec list what was checked).
 2. `node scripts/import-pocketid.mjs pocket-id.db out.sql`, then `npx wrangler d1 execute idp --remote --file out.sql`. IDs are kept (so `sub` stays), passkeys keep working (sign counters start at 0). Imported clients get an unusable random secret.
-3. Test on a temporary domain with a fresh passkey and a test client (passkeys of the real domain do not work there); run the Go flow against it.
-4. Cutover: enable the custom-domain route in `wrangler.jsonc`, `wrangler deploy` (this replaces the DNS-only A record of `id.bartis.dev`). In the admin UI rotate the secret of every imported client, put the new secrets into LabExtend's swarm secret and filer2's config, create a new API key for filer2. Sign in to LabExtend and filer2, run a filer2 invite.
+3. Test on staging (`idp-test.bartis.dev`, import into `idp-staging` first) with a fresh passkey and a test client (passkeys of the real domain do not work there); run the Go flow against it.
+4. Cutover: enable the custom-domain route in `wrangler.jsonc`, `wrangler deploy` (this replaces the DNS-only A record of `id.bartis.dev`). In the admin UI edit the filer2 client and remove the `http://localhost:8080/auth/callback` redirect URI (it is only there for the import/testing phase), and rotate the secret of every imported client, put the new secrets into LabExtend's swarm secret and filer2's config, create a new API key for filer2. Sign in to LabExtend and filer2, run a filer2 invite.
 5. Keep Pocket ID stopped but intact for two weeks.
 6. Rollback: recreate the A record `id.bartis.dev` -> the old server (Traefik), start Pocket ID, restore the old client secrets. Passkeys added after cutover exist only here; those users get a Pocket ID login link. There is no reverse export.
 
@@ -92,6 +103,7 @@ Prints a single-use link valid for one hour (uses `wrangler d1 execute`, so it n
 - `compatibility_date` is `2026-08-01` because `@cloudflare/vitest-pool-workers` 0.23.0 only supports workerd up to 2026-08-22; tests must match production. Raise both together.
 - Passkeys are bound to the RP ID (`id.bartis.dev`). They do not work on any other domain, so temporary-domain tests need fresh passkeys.
 - Client secrets cannot be imported (Pocket ID stores them hashed): rotate every client secret after the import.
+- Deleting a passkey (own, or by an admin) signs out other sessions of that user; the own delete keeps the current session.
 - API keys cannot create admin users. A login link from a session does not count as a fresh passkey sign-in, so it cannot open the admin UI.
 - `Referrer-Policy` is `same-origin`, not `no-referrer`: with `no-referrer` Chrome sends `Origin: null` on form POSTs and the CSRF check rejects every form.
 - The `__Host-` session cookie needs HTTPS; `http://localhost` is the only plain-HTTP origin browsers accept (used by e2e).

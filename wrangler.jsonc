@@ -15,12 +15,33 @@
     "ISSUER": "https://id.bartis.dev",
     "ORIGIN": "https://id.bartis.dev",
     "RP_ID": "id.bartis.dev",
-    "RP_NAME": "bartis.dev"
+    "RP_NAME": "bartis.dev",
+    "API_GROUPS": "filer2"
   },
   "ratelimits": [
     { "name": "AUTH_LIMIT", "namespace_id": "7401", "simple": { "limit": 20, "period": 60 } },
     { "name": "API_LIMIT", "namespace_id": "7402", "simple": { "limit": 120, "period": 60 } }
   ],
   // D1 is created at deploy time (EU jurisdiction); replace the id then.
-  "d1_databases": [{ "binding": "DB", "database_name": "idp", "database_id": "LOCAL_ONLY_REPLACE_AT_DEPLOY", "migrations_dir": "migrations" }]
+  "d1_databases": [{ "binding": "DB", "database_name": "idp", "database_id": "LOCAL_ONLY_REPLACE_AT_DEPLOY", "migrations_dir": "migrations" }],
+  // Staging: own Worker, own D1, own domain. Not inherited by envs (must be repeated): vars, d1_databases, ratelimits.
+  // Inherited when omitted: compatibility_*, workers_dev, observability, triggers (cron), assets.
+  "env": {
+    "staging": {
+      "name": "idp-staging",
+      "routes": [{ "pattern": "idp-test.bartis.dev", "custom_domain": true }],
+      "vars": {
+        "ISSUER": "https://idp-test.bartis.dev",
+        "ORIGIN": "https://idp-test.bartis.dev",
+        "RP_ID": "idp-test.bartis.dev",
+        "RP_NAME": "bartis.dev (staging)",
+        "API_GROUPS": "filer2"
+      },
+      "ratelimits": [
+        { "name": "AUTH_LIMIT", "namespace_id": "7411", "simple": { "limit": 20, "period": 60 } },
+        { "name": "API_LIMIT", "namespace_id": "7412", "simple": { "limit": 120, "period": 60 } }
+      ],
+      "d1_databases": [{ "binding": "DB", "database_name": "idp-staging", "database_id": "LOCAL_ONLY_REPLACE_AT_DEPLOY", "migrations_dir": "migrations" }]
+    }
+  }
 }

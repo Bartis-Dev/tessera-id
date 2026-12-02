@@ -137,7 +137,11 @@ async function manage(req: Request, env: Env, m: Match, action: "rename" | "dele
   const r = await env.DB.prepare(
     "DELETE FROM credentials WHERE id = ?1 AND user_id = ?2 AND (SELECT COUNT(*) FROM credentials WHERE user_id = ?2) > 1",
   ).bind(id, s.user.id).run();
-  if (r.meta.changes === 1) return redirect("/account?ok=deleted", 303);
+  if (r.meta.changes === 1) {
+    // A stolen session must not survive the user removing the passkey it may have added.
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1 AND id_hash != ?2").bind(s.user.id, s.id_hash).run();
+    return redirect("/account?ok=deleted", 303);
+  }
   return await exists() ? errorPage("You cannot delete your last passkey", 400) : errorPage("Passkey not found", 404);
 }
 
