@@ -1,5 +1,6 @@
 import type { Env } from "./env";
-import { esc, html, now, randomToken, redirect, safeEqual, sha256 } from "./util";
+import { errorPage } from "./pages";
+import { now, randomToken, redirect, safeEqual, sha256 } from "./util";
 
 export type User = {
   id: string;
@@ -64,6 +65,6 @@ export async function requireAdmin(env: Env, req: Request): Promise<User | Respo
     const u = new URL(req.url);
     return redirect("/signin?return=" + encodeURIComponent(u.pathname + u.search));
   }
-  if (!s.user.is_admin) return html(`<!doctype html><title>Forbidden</title><p>${esc("You do not have access to the admin area.")}</p>`, 403);
+  if (!s.user.is_admin) return errorPage("You do not have access to the admin area.", 403);
   return s.user;
 }

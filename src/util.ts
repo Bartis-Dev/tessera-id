@@ -27,8 +27,14 @@ export const html = (body: string, status = 200): Response =>
 export const redirect = (location: string, status: 302 | 303 = 302): Response =>
   new Response(null, { status, headers: { location } });
 
-export async function readForm(req: Request): Promise<URLSearchParams> {
-  return new URLSearchParams(await req.text());
+// Throws a ready-made 413 Response when the body exceeds maxBytes.
+export async function readForm(req: Request, maxBytes = 16 * 1024): Promise<URLSearchParams> {
+  const tooLarge = () => new Response("Request too large", { status: 413 });
+  if (Number(req.headers.get("content-length") ?? 0) > maxBytes) throw tooLarge();
+  // arrayBuffer() avoids workerd's warning about .text() on a form content type.
+  const buf = await req.arrayBuffer();
+  if (buf.byteLength > maxBytes) throw tooLarge();
+  return new URLSearchParams(new TextDecoder().decode(buf));
 }
 
 export const esc = (s: string): string =>

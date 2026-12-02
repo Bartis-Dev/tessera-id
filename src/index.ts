@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { discovery, jwksRoute } from "./keys";
+import { errorPage, pageRoutes } from "./pages";
 import { loginOptionsRoute, loginVerifyRoute, registerOptionsRoute, registerVerifyRoute } from "./passkeys";
 
 type Handler = (req: Request, env: Env, ctx: ExecutionContext, m: RegExpMatchArray) => Response | Promise<Response>;
@@ -12,6 +13,7 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/webauthn\/login\/verify$/, loginVerifyRoute],
   ["POST", /^\/webauthn\/register\/options$/, registerOptionsRoute],
   ["POST", /^\/webauthn\/register\/verify$/, registerVerifyRoute],
+  ...pageRoutes,
 ];
 
 // Also mirrored in public/_headers for static assets (test/headers.test.ts keeps them in sync).
@@ -35,7 +37,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const m = req.method === method ? pathname.match(re) : null;
     if (m) return handler(req, env, ctx, m);
   }
-  return new Response("Not found", { status: 404 });
+  return errorPage("Page not found", 404);
 }
 
 export default {
