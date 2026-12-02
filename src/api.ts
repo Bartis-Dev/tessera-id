@@ -5,8 +5,8 @@ import { json, newId, now, readJson, sha256 } from "./util";
 type Handler = (req: Request, env: Env, m: RegExpMatchArray) => Promise<Response>;
 
 const err = (message: string, status: number) => json({ error: message }, status);
-const USERNAME = /^[A-Za-z0-9_.@-]{1,64}$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const USERNAME = /^[A-Za-z0-9_.@-]{1,64}$/;
+export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type UserRow = { id: string; username: string; email: string | null; first_name: string; last_name: string };
 const dto = (u: UserRow) => ({ id: u.id, username: u.username, email: u.email, firstName: u.first_name, lastName: u.last_name === "" ? null : u.last_name });

@@ -40,7 +40,7 @@ export function errorPage(message: string, status: number): Response {
 
 const FLASH: Record<string, string> = { renamed: "Passkey renamed.", deleted: "Passkey deleted.", added: "Passkey added." };
 
-const fmt = (t: number | null) => (t === null ? "Never" : new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC");
+export const fmt = (t: number | null) => (t === null ? "Never" : new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC");
 
 function signin(req: Request): Response {
   const ret = safeReturn(new URL(req.url).searchParams.get("return"));

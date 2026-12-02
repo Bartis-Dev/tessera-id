@@ -1,0 +1,233 @@
+import { env as rawEnv, SELF } from "cloudflare:test";
+import { beforeEach, expect, it } from "vitest";
+import type { Env } from "../src/env";
+import { createSession } from "../src/session";
+import { now, sha256 } from "../src/util";
+import { addMember, seedGroup, seedUser, signedInCookie } from "./fixtures";
+
+const env = rawEnv as unknown as Env;
+const O = "https://id.test";
+
+let admin: string;
+let adminCookie: string;
+
+const get = (path: string, cookie = adminCookie) => SELF.fetch(O + path, { redirect: "manual", headers: { cookie } });
+const post = (path: string, form: Record<string, string | string[]>, o: { cookie?: string; origin?: string | null } = {}) => {
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(form)) for (const x of [v].flat()) body.append(k, x);
+  return SELF.fetch(O + path, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      ...(o.origin === null ? {} : { origin: o.origin ?? O }),
+      cookie: o.cookie ?? adminCookie,
+    },
+    body: body.toString(),
+  });
+};
+const count = async (sql: string, ...b: unknown[]) => (await env.DB.prepare(sql).bind(...b).first<{ n: number }>())!.n;
+const SECRET = /class="secret" type="text" readonly value="([^"]+)"/;
+
+beforeEach(async () => {
+  await env.DB.batch(["sessions", "access_tokens", "auth_codes", "login_links", "client_groups", "clients", "group_members", "groups", "api_keys", "credentials", "users"]
+    .map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+  admin = await seedUser({ username: "root", is_admin: true });
+  adminCookie = await signedInCookie(admin);
+});
+
+it("non-admin gets 403, stale passkey redirects", async () => {
+  const u = await seedUser({ username: "bob" });
+  expect((await get("/admin", await signedInCookie(u))).status).toBe(403);
+  const c = (await createSession(env, admin, true)).split(";")[0];
+  await env.DB.prepare("UPDATE sessions SET passkey_at = ?1 WHERE id_hash = ?2").bind(now() - 901, await sha256(c.split("=")[1])).run();
+  const r = await get("/admin/users", c);
+  expect(r.status).toBe(302);
+  expect(r.headers.get("location")).toBe("/signin?return=" + encodeURIComponent("/admin/users"));
+});
+
+it("every POST without Origin is 403, wrong origin too", async () => {
+  const u = await seedUser({ username: "bob" });
+  const paths = ["/admin/users", `/admin/users/${u}/edit`, `/admin/users/${u}/disable`, `/admin/users/${u}/enable`, `/admin/users/${u}/delete`,
+    `/admin/users/${u}/groups`, `/admin/users/${u}/link`, `/admin/users/${u}/passkeys/x/delete`, "/admin/groups", "/admin/groups/x/rename",
+    "/admin/groups/x/members", "/admin/groups/x/delete", "/admin/clients", "/admin/clients/x/rotate", "/admin/clients/x/delete", "/admin/api-keys", "/admin/api-keys/x/delete"];
+  for (const p of paths) {
+    expect((await post(p, { name: "x" }, { origin: null })).status, p).toBe(403);
+    expect((await post(p, { name: "x" }, { origin: "https://evil.test" })).status, p).toBe(403);
+  }
+  expect(await count("SELECT COUNT(*) AS n FROM users")).toBe(2);
+});
+
+it("admin responses are no-store and the overview shows counts", async () => {
+  await seedGroup("g1");
+  const r = await get("/admin");
+  expect(r.headers.get("cache-control")).toBe("no-store");
+  const t = await r.text();
+  expect(t).toContain("/admin/users");
+  expect(t).toContain('<p class="stat">1</p>');
+});
+
+it("client creation stores only the hash and shows the secret once", async () => {
+  const g = await seedGroup("team");
+  const r = await post("/admin/clients", { name: "App", redirect_uris: "https://app.test/cb\nhttp://localhost:8080/cb\nhttps://app.test/cb", g });
+  expect(r.status).toBe(200);
+  expect(r.headers.get("cache-control")).toBe("no-store");
+  const t = await r.text();
+  const secret = SECRET.exec(t)![1];
+  const row = await env.DB.prepare("SELECT id, secret_hash, redirect_uris FROM clients").first<{ id: string; secret_hash: string; redirect_uris: string }>();
+  expect(row!.secret_hash).toBe(await sha256(secret));
+  expect(row!.secret_hash).not.toBe(secret);
+  expect(JSON.parse(row!.redirect_uris)).toEqual(["https://app.test/cb", "http://localhost:8080/cb"]);
+  expect(t).toContain(row!.id);
+  expect(await count("SELECT COUNT(*) AS n FROM client_groups WHERE client_id = ?1 AND group_id = ?2", row!.id, g)).toBe(1);
+  expect(await (await get("/admin/clients")).text()).not.toContain(secret);
+
+  expect((await post(`/admin/clients/${row!.id}/rotate`, {})).status).toBe(400);
+  const secret2 = SECRET.exec(await (await post(`/admin/clients/${row!.id}/rotate`, { confirm: "1" })).text())![1];
+  expect(secret2).not.toBe(secret);
+  expect((await env.DB.prepare("SELECT secret_hash FROM clients").first<{ secret_hash: string }>())!.secret_hash).toBe(await sha256(secret2));
+  await post(`/admin/clients/${row!.id}/delete`, { confirm: "1" });
+  expect(await count("SELECT COUNT(*) AS n FROM clients")).toBe(0);
+});
+
+it("redirect URI rules", async () => {
+  const status = async (uris: string) => (await post("/admin/clients", { name: "A", redirect_uris: uris })).status;
+  expect(await status("https://a.test/cb")).toBe(200);
+  expect(await status("http://localhost:8080/cb")).toBe(200);
+  expect(await status("http://127.0.0.1:3000/cb")).toBe(200);
+  for (const bad of ["javascript:alert(1)", "http://evil.com", "http://example.com/cb", "https://a.test/cb#frag", "http://localhost.evil.com/cb", "https://u:p@a.test/cb", "not a url", ""]) {
+    expect(await status(bad), bad).toBe(400);
+  }
+  expect(await status(Array.from({ length: 11 }, (_, i) => `https://a.test/${i}`).join("\n"))).toBe(400);
+  expect(await status(Array.from({ length: 10 }, (_, i) => `https://a.test/${i}`).join("\n"))).toBe(200);
+  expect(await status("https://a.test/cb\njavascript:alert(1)")).toBe(400);
+});
+
+it("disabling a user deletes sessions, tokens and codes; enabling clears it", async () => {
+  const u = await seedUser({ username: "bob" });
+  await createSession(env, u, true);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO access_tokens (token_hash, user_id, client_id, scope, expires_at) VALUES ('t', ?1, 'c', 'openid', 9999999999)").bind(u),
+    env.DB.prepare("INSERT INTO auth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, auth_time, expires_at) VALUES ('c', 'c', ?1, 'r', 'x', 'openid', 0, 9999999999)").bind(u),
+  ]);
+  expect((await post(`/admin/users/${u}/disable`, {})).status).toBe(303);
+  for (const t of ["sessions", "access_tokens", "auth_codes"]) expect(await count(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = ?1`, u), t).toBe(0);
+  expect((await env.DB.prepare("SELECT disabled_at FROM users WHERE id = ?1").bind(u).first<{ disabled_at: number }>())!.disabled_at).toBeGreaterThan(0);
+  expect((await post(`/admin/users/${u}/link`, { ttl: "3600" })).status).toBe(400);
+  await post(`/admin/users/${u}/enable`, {});
+  expect((await env.DB.prepare("SELECT disabled_at FROM users WHERE id = ?1").bind(u).first<{ disabled_at: number | null }>())!.disabled_at).toBeNull();
+});
+
+it("an admin cannot disable, demote or delete themselves", async () => {
+  for (const [p, f] of [["disable", {}], ["delete", { confirm: "1" }], ["edit", { first_name: "x" }]] as const) {
+    const r = await post(`/admin/users/${admin}/${p}`, f);
+    expect(r.status, p).toBe(400);
+    expect(await r.text()).toContain("You cannot do this to your own account.");
+  }
+  expect(await env.DB.prepare("SELECT is_admin, disabled_at FROM users WHERE id = ?1").bind(admin).first()).toEqual({ is_admin: 1, disabled_at: null });
+  expect((await post(`/admin/users/${admin}/edit`, { first_name: "x", is_admin: "1" })).status).toBe(303);
+});
+
+it("delete user needs the checkbox and cascades", async () => {
+  const u = await seedUser({ username: "bob" });
+  const g = await seedGroup("g");
+  await addMember(g, u);
+  expect((await post(`/admin/users/${u}/delete`, {})).status).toBe(400);
+  expect((await post(`/admin/users/${u}/delete`, { confirm: "1" })).status).toBe(303);
+  expect(await count("SELECT COUNT(*) AS n FROM group_members")).toBe(0);
+  expect(await count("SELECT COUNT(*) AS n FROM users WHERE id = ?1", u)).toBe(0);
+});
+
+it("creates and edits users with validation", async () => {
+  expect((await post("/admin/users", { username: "bad name" })).status).toBe(400);
+  expect((await post("/admin/users", { username: "ok", email: "nope" })).status).toBe(400);
+  const r = await post("/admin/users", { username: "Ann", email: "a@b.co", first_name: "A", last_name: "B" });
+  expect(r.status).toBe(303);
+  expect((await post("/admin/users", { username: "ann" })).status).toBe(409);
+  const id = r.headers.get("location")!.split("/")[3].split("?")[0];
+  expect((await post(`/admin/users/${id}/edit`, { email: "", first_name: "Z", is_admin: "1" })).status).toBe(303);
+  expect(await env.DB.prepare("SELECT email, first_name, is_admin FROM users WHERE id = ?1").bind(id).first()).toEqual({ email: null, first_name: "Z", is_admin: 1 });
+});
+
+it("group names are validated and unique", async () => {
+  for (const bad of ["", "Upper", "-x", "a b", "x".repeat(64), "a/b"]) expect((await post("/admin/groups", { name: bad })).status, bad).toBe(400);
+  expect((await post("/admin/groups", { name: "ok-1_x" })).status).toBe(303);
+  expect((await post("/admin/groups", { name: "x".repeat(63) })).status).toBe(303);
+  expect((await post("/admin/groups", { name: "ok-1_x" })).status).toBe(409);
+  const id = (await env.DB.prepare("SELECT id FROM groups WHERE name = 'ok-1_x'").first<{ id: string }>())!.id;
+  expect((await post(`/admin/groups/${id}/rename`, { name: "x".repeat(63) })).status).toBe(409);
+  expect((await post(`/admin/groups/${id}/rename`, { name: "renamed" })).status).toBe(303);
+});
+
+it("membership replace from the user page and the group page; group delete cascades", async () => {
+  const u1 = await seedUser({ username: "u1" });
+  const u2 = await seedUser({ username: "u2" });
+  const g1 = await seedGroup("g1");
+  const g2 = await seedGroup("g2");
+  await addMember(g1, u1);
+  await post(`/admin/users/${u1}/groups`, { g: [g2, "bogus"] });
+  expect((await env.DB.prepare("SELECT group_id FROM group_members WHERE user_id = ?1").bind(u1).all()).results).toEqual([{ group_id: g2 }]);
+  await post(`/admin/groups/${g2}/members`, { u: [u2, u2, "bogus"] });
+  expect((await env.DB.prepare("SELECT user_id FROM group_members WHERE group_id = ?1").bind(g2).all()).results).toEqual([{ user_id: u2 }]);
+  expect(await (await get(`/admin/groups/${g2}`)).text()).toContain(`value="${u2}" checked`);
+  await post(`/admin/groups/${g2}/members`, {});
+  expect(await count("SELECT COUNT(*) AS n FROM group_members")).toBe(0);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO clients (id, name, secret_hash, redirect_uris, created_at) VALUES ('cc', 'c', 'h', '[]', 0)"),
+    env.DB.prepare("INSERT INTO client_groups (client_id, group_id) VALUES ('cc', ?1)").bind(g1),
+  ]);
+  expect((await post(`/admin/groups/${g1}/delete`, {})).status).toBe(400);
+  await post(`/admin/groups/${g1}/delete`, { confirm: "1" });
+  expect(await count("SELECT COUNT(*) AS n FROM client_groups")).toBe(0);
+});
+
+it("login link: shown once on the POST, valid TTLs only, works", async () => {
+  const u = await seedUser({ username: "bob" });
+  expect((await post(`/admin/users/${u}/link`, { ttl: "5" })).status).toBe(400);
+  const r = await post(`/admin/users/${u}/link`, { ttl: "86400" });
+  expect(r.status).toBe(200);
+  const url = /value="(https:\/\/id\.test\/lc\/[^"]+)"/.exec(await r.text())![1];
+  const row = await env.DB.prepare("SELECT token_hash, expires_at FROM login_links").first<{ token_hash: string; expires_at: number }>();
+  expect(row!.token_hash).toBe(await sha256(url.split("/lc/")[1]));
+  expect(row!.expires_at - now()).toBeGreaterThan(86390);
+  expect(await (await get(`/admin/users/${u}`)).text()).not.toContain(url);
+  expect((await SELF.fetch(url)).status).toBe(200);
+  expect((await post(`/admin/users/${admin}/link`, { ttl: "3600" })).status).toBe(200);
+});
+
+it("api keys: shown once, only hash stored, revoke deletes", async () => {
+  expect((await post("/admin/api-keys", { name: "" })).status).toBe(400);
+  expect((await post("/admin/api-keys", { name: "x".repeat(65) })).status).toBe(400);
+  const key = SECRET.exec(await (await post("/admin/api-keys", { name: "filer2" })).text())![1];
+  const row = await env.DB.prepare("SELECT key_hash FROM api_keys").first<{ key_hash: string }>();
+  expect(row!.key_hash).toBe(await sha256(key));
+  const list = await (await get("/admin/api-keys")).text();
+  expect(list).toContain("filer2");
+  expect(list).not.toContain(key);
+  expect((await post(`/admin/api-keys/${row!.key_hash}/delete`, {})).status).toBe(400);
+  await post(`/admin/api-keys/${row!.key_hash}/delete`, { confirm: "1" });
+  expect(await count("SELECT COUNT(*) AS n FROM api_keys")).toBe(0);
+});
+
+it("deletes a user's passkey from the user page", async () => {
+  const u = await seedUser({ username: "bob" });
+  await env.DB.prepare("INSERT INTO credentials (id, user_id, public_key, name, created_at) VALUES ('k/1', ?1, x'00', 'Laptop', 1)").bind(u).run();
+  expect(await (await get(`/admin/users/${u}`)).text()).toContain("Laptop");
+  await post(`/admin/users/${u}/passkeys/${encodeURIComponent("k/1")}/delete`, { confirm: "1" });
+  expect(await count("SELECT COUNT(*) AS n FROM credentials")).toBe(0);
+});
+
+it("escapes user-provided strings", async () => {
+  const xss = `<script>alert(1)</script>"'&`;
+  const u = await seedUser({ username: "bob", first_name: xss, last_name: xss });
+  await env.DB.prepare("UPDATE users SET email = ?1 WHERE id = ?2").bind(`"><img src=x onerror=1>@b.co`, u).run();
+  await post("/admin/clients", { name: xss, redirect_uris: "https://a.test/cb" });
+  await post("/admin/api-keys", { name: xss });
+  await seedGroup("g");
+  for (const p of ["/admin/users", `/admin/users/${u}`, "/admin/clients", "/admin/api-keys"]) {
+    const t = await (await get(p)).text();
+    expect(t, p).not.toContain("<script>alert(1)");
+    expect(t, p).not.toContain("<img src=x");
+  }
+  expect(await (await get("/admin/clients")).text()).toContain("&lt;script&gt;");
+});
