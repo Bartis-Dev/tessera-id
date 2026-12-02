@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { discovery, jwksRoute } from "./keys";
 import { errorPage, pageRoutes } from "./pages";
+import { authorizeRoute, tokenRoute, userinfoRoute } from "./oidc";
 import { loginOptionsRoute, loginVerifyRoute, registerOptionsRoute, registerVerifyRoute } from "./passkeys";
 
 type Handler = (req: Request, env: Env, ctx: ExecutionContext, m: RegExpMatchArray) => Response | Promise<Response>;
@@ -9,6 +10,10 @@ type Handler = (req: Request, env: Env, ctx: ExecutionContext, m: RegExpMatchArr
 const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/\.well-known\/openid-configuration$/, discovery],
   ["GET", /^\/\.well-known\/jwks\.json$/, jwksRoute],
+  ["GET", /^\/authorize$/, authorizeRoute],
+  ["POST", /^\/token$/, tokenRoute],
+  ["GET", /^\/userinfo$/, userinfoRoute],
+  ["POST", /^\/userinfo$/, userinfoRoute],
   ["POST", /^\/webauthn\/login\/options$/, loginOptionsRoute],
   ["POST", /^\/webauthn\/login\/verify$/, loginVerifyRoute],
   ["POST", /^\/webauthn\/register\/options$/, registerOptionsRoute],
