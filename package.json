@@ -8,7 +8,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "copy-browser": "node -e \"require('fs').copyFileSync('node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js','public/webauthn.umd.js')\"",
-    "types": "wrangler types"
+    "types": "wrangler types",
+    "test:scripts": "node --test test/import.test.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "14.1.0",

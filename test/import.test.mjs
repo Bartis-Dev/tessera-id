@@ -1,0 +1,95 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const SCRIPT = new URL("../scripts/import-pocketid.mjs", import.meta.url).pathname.replace(/^\/(\w:)/, "$1");
+const MIGRATION = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8");
+
+function fixture({ restrictedWithoutGroups = false } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "idp-import-"));
+  const path = join(dir, "pocket.db");
+  const db = new DatabaseSync(path);
+  db.exec(`
+    CREATE TABLE users (id TEXT PRIMARY KEY, created_at DATETIME, username TEXT, email TEXT, first_name TEXT NOT NULL, last_name TEXT NOT NULL, display_name TEXT NOT NULL, is_admin BOOLEAN, disabled BOOLEAN);
+    CREATE TABLE user_groups (id TEXT PRIMARY KEY, created_at DATETIME, friendly_name TEXT, name TEXT);
+    CREATE TABLE user_groups_users (user_id TEXT, user_group_id TEXT);
+    CREATE TABLE webauthn_credentials (id TEXT PRIMARY KEY, created_at DATETIME, name TEXT, credential_id BLOB, public_key BLOB, attestation_type TEXT, transport BLOB, user_id TEXT, backup_eligible BOOLEAN, backup_state BOOLEAN, aaguid BLOB);
+    CREATE TABLE oidc_clients (id TEXT PRIMARY KEY, created_at DATETIME, name TEXT, callback_urls BLOB, is_group_restricted BOOLEAN);
+    CREATE TABLE oidc_clients_allowed_user_groups (user_group_id TEXT, oidc_client_id TEXT);
+  `);
+  db.exec(`
+    INSERT INTO users VALUES ('u-1', '2026-11-10 12:34:56.789+00:00', 'alice', 'alice@o''example.com', 'Alice', 'Smith', 'Alice Smith', 1, 0);
+    INSERT INTO users VALUES ('u-2', '2026-11-11 08:00:00+00:00', 'bob', NULL, 'Bob', '', 'Bob', 0, 1);
+    INSERT INTO user_groups VALUES ('g-1', '2026-11-10 12:00:00+00:00', 'Filer', 'filer2');
+    INSERT INTO user_groups VALUES ('g-2', '2026-11-10 12:00:00+00:00', 'Lab', 'labextend');
+    INSERT INTO user_groups VALUES ('g-3', 'garbage', 'Lab admins', 'labextend-admins');
+    INSERT INTO user_groups_users VALUES ('u-1', 'g-1'), ('u-1', 'g-2'), ('u-2', 'g-2');
+    INSERT INTO oidc_clients VALUES ('c-1', '2026-11-10 12:00:00+00:00', 'filer2', '["https://f.example/cb","http://localhost:8080/auth/callback"]', 1);
+    INSERT INTO oidc_clients VALUES ('c-2', '2026-11-10 12:00:00+00:00', 'labextend', '["https://l.example/cb"]', ${restrictedWithoutGroups ? 1 : 0});
+    INSERT INTO oidc_clients_allowed_user_groups VALUES ('g-1', 'c-1');
+  `);
+  const ins = db.prepare("INSERT INTO webauthn_credentials VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+  ins.run("w-1", "2026-11-10 13:00:00+00:00", "  ", new Uint8Array([1, 2, 255, 0, 16]), new Uint8Array([0xa5, 1, 2, 3]), "none", Buffer.from('["internal","hybrid","bogus"]'), "u-1", 1, 1, null);
+  ins.run("w-2", "2026-11-10 14:00:00+00:00", "Key", new Uint8Array([9, 8, 7]), new Uint8Array([0xa5, 9]), "none", Buffer.from("not json"), "u-2", 0, 0, null);
+  ins.run("w-3", "2026-11-10 14:00:00+00:00", "Key", new Uint8Array([4, 4]), new Uint8Array([0xa5, 7]), "none", Buffer.from("[]"), "u-2", 0, 0, null);
+  db.close();
+  return { dir, path };
+}
+
+const run = (dbPath, out) => spawnSync(process.execPath, [SCRIPT, dbPath, out], { encoding: "utf8" });
+
+test("imports Pocket ID data into the idp schema", () => {
+  const { dir, path } = fixture();
+  const out = join(dir, "out.sql");
+  const r = run(path, out);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /users: 2/);
+  assert.match(r.stdout, /rotate the secret of filer2 in the admin UI/);
+  assert.match(r.stderr, /1 unparseable date/);
+  assert.doesNotMatch(r.stdout + r.stderr, /alice@|AQL/);
+
+  const db = new DatabaseSync(":memory:");
+  db.exec(MIGRATION);
+  db.exec(readFileSync(out, "utf8"));
+  const n = (t) => db.prepare(`SELECT count(*) AS n FROM ${t}`).get().n;
+  assert.deepEqual([n("users"), n("groups"), n("group_members"), n("credentials"), n("clients"), n("client_groups")], [2, 3, 3, 3, 2, 1]);
+
+  const alice = db.prepare("SELECT * FROM users WHERE id = 'u-1'").get();
+  assert.equal(alice.email, "alice@o'example.com");
+  assert.equal(alice.is_admin, 1);
+  assert.equal(alice.disabled_at, null);
+  assert.equal(alice.created_at, Date.UTC(2026, 10, 10, 12, 34, 56) / 1000);
+  const bob = db.prepare("SELECT * FROM users WHERE id = 'u-2'").get();
+  assert.equal(bob.email, null);
+  assert.equal(bob.last_name, "");
+  assert.ok(bob.disabled_at > 1.7e9);
+
+  const c1 = db.prepare("SELECT * FROM credentials WHERE user_id = 'u-1'").get();
+  assert.equal(c1.id, Buffer.from([1, 2, 255, 0, 16]).toString("base64url"));
+  assert.deepEqual(Buffer.from(c1.public_key), Buffer.from([0xa5, 1, 2, 3]));
+  assert.equal(c1.transports, '["internal","hybrid"]');
+  assert.equal(c1.name, "Passkey");
+  assert.equal(c1.sign_count, 0);
+  assert.equal(c1.backup_eligible, 1);
+  const c2 = db.prepare("SELECT transports FROM credentials WHERE id = ?").get(Buffer.from([9, 8, 7]).toString("base64url"));
+  assert.equal(c2.transports, "[]");
+
+  const clients = db.prepare("SELECT * FROM clients ORDER BY id").all();
+  assert.deepEqual(JSON.parse(clients[0].redirect_uris), ["https://f.example/cb", "http://localhost:8080/auth/callback"]);
+  assert.match(clients[0].secret_hash, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(clients[0].secret_hash, clients[1].secret_hash);
+  assert.deepEqual(db.prepare("SELECT * FROM client_groups").all().map((x) => ({ ...x })), [{ client_id: "c-1", group_id: "g-1" }]);
+});
+
+test("restricted client without groups aborts", () => {
+  const { dir, path } = fixture({ restrictedWithoutGroups: true });
+  const out = join(dir, "out.sql");
+  const r = run(path, out);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /labextend/);
+  assert.throws(() => readFileSync(out));
+});
