@@ -1,9 +1,13 @@
 import type { Env } from "./env";
+import { discovery, jwksRoute } from "./keys";
 
 type Handler = (req: Request, env: Env, ctx: ExecutionContext, m: RegExpMatchArray) => Response | Promise<Response>;
 
 // Later tasks append [method, pattern, handler] rows here.
-const routes: [string, RegExp, Handler][] = [];
+const routes: [string, RegExp, Handler][] = [
+  ["GET", /^\/\.well-known\/openid-configuration$/, discovery],
+  ["GET", /^\/\.well-known\/jwks\.json$/, jwksRoute],
+];
 
 // Also mirrored in public/_headers for static assets (test/headers.test.ts keeps them in sync).
 export const SECURITY_HEADERS: Record<string, string> = {
