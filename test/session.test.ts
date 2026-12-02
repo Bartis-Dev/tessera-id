@@ -1,7 +1,7 @@
 import { env as rawEnv } from "cloudflare:test";
 import { beforeEach, expect, it } from "vitest";
 import type { Env } from "../src/env";
-import { createSession, destroySession, getSession, markPasskey, requireAdmin, sameOrigin } from "../src/session";
+import { createSession, destroySession, getSession, requireAdmin, sameOrigin } from "../src/session";
 import { now } from "../src/util";
 
 const env = rawEnv as unknown as Env;
@@ -43,13 +43,10 @@ it("returns null for missing, malformed, expired and disabled", async () => {
   expect(await getSession(env, reqWith(c2))).toBeNull();
 });
 
-it("markPasskey sets passkey_at and destroySession deletes", async () => {
+it("destroySession deletes the session", async () => {
   await seed("u1");
   const c = await createSession(env, "u1", false);
-  const s = (await getSession(env, reqWith(c)))!;
-  expect(s.passkey_at).toBeNull();
-  await markPasskey(env, s.id_hash);
-  expect((await getSession(env, reqWith(c)))!.passkey_at).not.toBeNull();
+  expect((await getSession(env, reqWith(c)))!.passkey_at).toBeNull();
   const clear = await destroySession(env, reqWith(c));
   expect(clear).toContain("__Host-idp_session=;");
   expect(clear).toContain("Max-Age=0");

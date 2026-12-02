@@ -1,7 +1,7 @@
 import { env as rawEnv, SELF } from "cloudflare:test";
 import { beforeEach, expect, it } from "vitest";
 import type { Env } from "../src/env";
-import { createSession } from "../src/session";
+import { createSession, getSession } from "../src/session";
 import { b64url, now } from "../src/util";
 import { SoftAuthenticator } from "./authenticator";
 
@@ -76,12 +76,38 @@ it("default name is Passkey and long names are cut to 64", async () => {
   expect((await env.DB.prepare("SELECT name FROM credentials WHERE name != 'Passkey'").first<any>()).name).toHaveLength(64);
 });
 
-it("an existing session of the same user is upgraded instead of replaced", async () => {
-  const { auth, cookie } = await register(U1);
-  const { res } = await login(auth, cookie);
+it("passkey login rotates a pre-existing session", async () => {
+  const { auth } = await register(U1);
+  const old = await createSession(env, U1, false);
+  const { res } = await login(auth, old);
   expect(res.status).toBe(200);
-  expect(res.headers.get("set-cookie")).toBeNull();
-  expect((await env.DB.prepare("SELECT passkey_at FROM sessions").first<any>()).passkey_at).not.toBeNull();
+  const fresh = res.headers.get("set-cookie")!;
+  expect(fresh.split(";")[0]).not.toBe(old.split(";")[0]);
+  const check = (c: string) => getSession(env, new Request(O, { headers: { cookie: c.split(";")[0] } }));
+  expect(await check(old)).toBeNull();
+  expect((await check(fresh))?.passkey_at).not.toBeNull();
+});
+
+it("stores only known transports, deduplicated", async () => {
+  const cookie = await createSession(env, U1, false);
+  const opts = (await (await post("/webauthn/register/options", {}, { cookie })).json()) as any;
+  const response = await new SoftAuthenticator("id.test", O).register(opts.options);
+  response.response.transports = ["usb", "usb", "evil", 5, "hybrid", { a: 1 }] as any;
+  expect((await post("/webauthn/register/verify", { challengeId: opts.challengeId, response }, { cookie })).status).toBe(200);
+  expect(JSON.parse((await env.DB.prepare("SELECT transports FROM credentials").first<any>()).transports)).toEqual(["usb", "hybrid"]);
+});
+
+// The race itself cannot be interleaved inside one request in a test. RAISE(IGNORE) makes the guarded
+// UPDATE change 0 rows, which is what a lost race looks like; the sign-in must then fail.
+it("fails the sign-in when the sign_count update changes no row", async () => {
+  const { auth } = await register(U1);
+  await env.DB.exec("CREATE TRIGGER lost_race BEFORE UPDATE ON credentials BEGIN SELECT RAISE(IGNORE); END");
+  try {
+    await failed((await login(auth)).res);
+  } finally {
+    await env.DB.exec("DROP TRIGGER lost_race");
+  }
+  expect((await login(auth)).res.status).toBe(200);
 });
 
 const failed = async (r: Response) => {
@@ -89,16 +115,21 @@ const failed = async (r: Response) => {
   expect(await r.json()).toEqual({ error: "Sign-in failed" });
 };
 
-it("rejects a reused challenge", async () => {
+it("rejects a reused challenge (counter stays 0, so only challenge consumption can reject)", async () => {
   const { auth } = await register(U1);
-  const { opts, response } = await login(auth);
+  auth.step = 0;
+  const { opts, response, res } = await login(auth);
+  expect(res.status).toBe(200);
   await failed(await post("/webauthn/login/verify", { challengeId: opts.challengeId, response }));
 });
 
-it("rejects a register challenge used for login, and burns it", async () => {
-  const { auth, opts } = await register(U1);
-  const r = await auth.login({ challenge: opts.options.challenge, rpId: "id.test" } as any);
-  await failed(await post("/webauthn/login/verify", { challengeId: opts.challengeId, response: r }));
+it("rejects a register-purpose challenge used for login", async () => {
+  const { auth, cookie } = await register(U1);
+  auth.step = 0;
+  // Fresh, unverified register challenge.
+  const reg = (await (await post("/webauthn/register/options", {}, { cookie })).json()) as any;
+  const response = await auth.login({ challenge: reg.options.challenge, rpId: "id.test" } as any);
+  await failed(await post("/webauthn/login/verify", { challengeId: reg.challengeId, response }));
 });
 
 it("rejects an expired challenge", async () => {

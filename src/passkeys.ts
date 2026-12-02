@@ -7,7 +7,7 @@ import {
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import type { Env } from "./env";
-import { createSession, getSession, markPasskey, sameOrigin, type User } from "./session";
+import { createSession, destroySession, getSession, sameOrigin, type User } from "./session";
 import { b64url, json, now, randomToken, readJson } from "./util";
 
 const CHALLENGE_TTL = 300;
@@ -54,13 +54,19 @@ export async function verifyLogin(env: Env, challengeId: string, response: Authe
     if (!v.verified) return null;
     const n = v.authenticationInfo.newCounter;
     if (sign_count > 0 && n <= sign_count) return null;
-    await env.DB.prepare("UPDATE credentials SET sign_count = ?1, last_used_at = ?2 WHERE id = ?3").bind(n, now(), response.id).run();
+    // Compare-and-set so two parallel assertions with the same counter cannot both succeed.
+    const upd = await env.DB.prepare("UPDATE credentials SET sign_count = ?1, last_used_at = ?2 WHERE id = ?3 AND sign_count = ?4").bind(n, now(), response.id, sign_count).run();
+    if (upd.meta.changes !== 1) return null;
     return user as User;
   } catch (e) {
     console.warn("passkey login failed:", e instanceof Error ? e.message : "error");
     return null;
   }
 }
+
+const TRANSPORTS = ["usb", "nfc", "ble", "internal", "hybrid", "smart-card", "cable"];
+const cleanTransports = (t: unknown): string[] =>
+  Array.isArray(t) ? [...new Set(t.filter((x): x is string => typeof x === "string" && TRANSPORTS.includes(x)))].slice(0, 7) : [];
 
 const isObj = (x: unknown): x is Record<string, any> => typeof x === "object" && x !== null;
 
@@ -75,11 +81,8 @@ async function loginVerify(req: Request, env: Env): Promise<Response> {
   if (!isObj(body) || !isObj(body.response) || !isObj(body.response.response)) return fail();
   const user = await verifyLogin(env, body.challengeId, body.response as AuthenticationResponseJSON);
   if (!user) return fail();
-  const s = await getSession(env, req);
-  if (s && s.user.id === user.id) {
-    await markPasskey(env, s.id_hash);
-    return json({ ok: true });
-  }
+  // Always rotate: a pre-existing session (e.g. from a login link) must not survive the sign-in.
+  await destroySession(env, req);
   return json({ ok: true }, 200, { "set-cookie": await createSession(env, user.id, true) });
 }
 
@@ -125,7 +128,7 @@ async function registerVerify(req: Request, env: Env): Promise<Response> {
       "INSERT INTO credentials (id, user_id, public_key, sign_count, transports, backup_eligible, backup_state, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     ).bind(
       credential.id, s.user.id, credential.publicKey.slice().buffer, credential.counter,
-      JSON.stringify(r.response.transports ?? []),
+      JSON.stringify(cleanTransports(r.response.transports)),
       credentialDeviceType === "multiDevice" ? 1 : 0, credentialBackedUp ? 1 : 0, name, now(),
     ).run();
     return json({ ok: true });

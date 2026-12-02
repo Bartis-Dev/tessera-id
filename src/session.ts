@@ -47,10 +47,6 @@ export async function getSession(env: Env, req: Request) {
   return { id_hash: id_hash as string, passkey_at: passkey_at as number | null, created_at: created_at as number, user: user as User };
 }
 
-export async function markPasskey(env: Env, idHash: string): Promise<void> {
-  await env.DB.prepare("UPDATE sessions SET passkey_at = ?1 WHERE id_hash = ?2").bind(now(), idHash).run();
-}
-
 export async function destroySession(env: Env, req: Request): Promise<string> {
   const token = cookieValue(req);
   if (token) await env.DB.prepare("DELETE FROM sessions WHERE id_hash = ?1").bind(await sha256(token)).run();
