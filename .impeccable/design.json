@@ -9,10 +9,13 @@
       "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#e9ece8", "tonalRamp": ["#232829", "#6a7370", "#8a918d", "#a9afab", "#c4c9c5", "#d6dad6", "#e9ece8", "#f4f6f3"] },
       "verde": { "role": "primary", "displayName": "Verde Action", "canonical": "#4f9a76", "tonalRamp": ["#06110b", "#12251c", "#24493a", "#3a7458", "#4f9a76", "#62b08a", "#8fc9aa", "#c3e3d2"] },
       "danger": { "role": "secondary", "displayName": "Signal Coral", "canonical": "#e06a5a", "tonalRamp": ["#2a1613", "#5a2a23", "#8f4236", "#c05645", "#e06a5a", "#e88d80", "#f0b0a7", "#f8d6d1"] },
+      "selection-tint": { "role": "neutral", "displayName": "Selection Tint", "canonical": "#1f3d2f", "tonalRamp": ["#06110b", "#12251c", "#1f3d2f", "#24493a", "#3a7458", "#4f9a76", "#8fc9aa", "#c3e3d2"] },
       "ochre": { "role": "tertiary", "displayName": "Mark Ochre", "canonical": "#c58f2a", "tonalRamp": ["#3a2a0a", "#5e4412", "#82601a", "#a67a22", "#c58f2a", "#d6a84f", "#e4c37f", "#f0dcb2"] },
       "pompeii": { "role": "tertiary", "displayName": "Mark Pompeii", "canonical": "#9b3b2b", "tonalRamp": ["#2b100c", "#471a14", "#63261c", "#7f3023", "#9b3b2b", "#b45c4d", "#cb8478", "#e2b0a8"] }
     },
     "typographyMeta": {
+      "display-mobile": { "displayName": "Display, mobile", "purpose": "Card heading under 600px (1.625rem)." },
+      "small": { "displayName": "Small", "purpose": "Secondary text step (0.875rem): nav links, captions, notices, table cells, field labels." },
       "display": { "displayName": "Display", "purpose": "Card heading on member pages." },
       "headline": { "displayName": "Headline", "purpose": "Page h1 on account and admin." },
       "title": { "displayName": "Title", "purpose": "Section h2 and form headings." },
@@ -27,6 +30,9 @@
     "motion": [
       { "name": "ease", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Ease-out-expo for the token join (420ms) and checkbox tick (120ms)." },
       { "name": "state", "value": "0.15s", "purpose": "Colour, border and background transitions on controls and rows." }
+    ],
+    "radii": [
+      { "name": "scrollbar-thumb", "value": "10px", "purpose": "Fully rounded scrollbar thumb with a 2px ground inset." }
     ],
     "breakpoints": [
       { "name": "narrow", "value": "420px" },

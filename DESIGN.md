@@ -20,6 +20,7 @@ colors:
   danger-line: "#5a2a23"
   ochre: "#c58f2a"
   pompeii: "#9b3b2b"
+  selection-tint: "#1f3d2f"
 typography:
   display:
     fontFamily: "Hanken Grotesk, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
@@ -43,6 +44,17 @@ typography:
     fontSize: "15px"
     fontWeight: 400
     lineHeight: 1.55
+  display-mobile:
+    fontFamily: "Hanken Grotesk, system-ui, sans-serif"
+    fontSize: "1.625rem"
+    fontWeight: 600
+    lineHeight: 1.12
+    letterSpacing: "-0.02em"
+  small:
+    fontFamily: "Hanken Grotesk, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.55
   label:
     fontFamily: "Hanken Grotesk, system-ui, sans-serif"
     fontSize: "0.8125rem"
@@ -57,6 +69,7 @@ rounded:
   checkbox: "5px"
   control: "8px"
   card: "12px"
+  scrollbar-thumb: "10px"
 spacing:
   s1: "4px"
   s2: "8px"
@@ -156,6 +169,7 @@ A near-black green-neutral ground with one cool-green action colour; warm Roman 
 - **Hover Surface** (`#181c1d`): row, card and ghost-button hover.
 - **Hairline** (`#232829`): card borders, table rules, dividers.
 - **Control Border** (`#6a7370`): input, checkbox and button outlines (3:1 on panels), scrollbar thumb.
+- **Selection Tint** (`#1f3d2f`): `::selection` background, with ink text.
 - **Ink** (`#e9ece8`): primary text. **Muted** (`#8a918d`): labels, leads, secondary links, placeholders.
 
 ### Mosaic (inside the mark only)
@@ -174,10 +188,12 @@ A near-black green-neutral ground with one cool-green action colour; warm Roman 
 **Character:** Hanken is friendly and plain, tight at heading sizes; the monospace marks "this is a literal value you could copy". Body text uses tabular numerals throughout.
 
 ### Hierarchy
-- **Display** (600, 1.875rem, 1.12, -0.02em): the card heading on sign-in, link and secret pages ("Show your half."); 1.625rem under 600px.
+- **Display** (600, 1.875rem, 1.12, -0.02em): the card heading on sign-in, link and secret pages ("Show your half.").
+- **Display, mobile** (600, 1.625rem, 1.12, -0.02em): the same heading under 600px.
 - **Headline** (600, 1.5rem, 1.2, -0.02em): page h1 on account and admin.
 - **Title** (600, 1.0625rem, -0.01em): h2 section headings and "Create user" style form headings.
 - **Body** (400, 15px, 1.55): all running text; leads are Muted.
+- **Small** (400, 0.875rem, 1.55): secondary text step: top nav links, band caption, quiet buttons, `.check` labels, notices and alerts, table cells, field labels.
 - **Label** (500, 0.8125rem, Muted): table headers, field labels, data-panel keys, helper text; sentence case.
 - **Data** (mono 400, 0.75rem to 0.8125rem): host in the top row, ids, scopes, dates, URIs, secrets, textarea contents.
 - **Stat** (600, 2rem, 1.1): overview counts.
@@ -204,7 +220,7 @@ Tonal layering. Ground, panel, inset panel and hover surface are the four depth 
 
 ## Shapes
 
-Soft-square. Controls, notices and inner table wrappers have 8px corners; cards and outer table wrappers 12px; checkboxes 5px; scope tags 4px. Focus outlines are 2px verde with 3px offset. The mosaic mark is built of 10px tiles with 1.5px corner radius on a 12px grid and splits into a left half (`.tl`) and right half (`.tr`) with a crack between them.
+Soft-square. Controls, notices and inner table wrappers have 8px corners; cards and outer table wrappers 12px; checkboxes 5px; scope tags 4px; the custom scrollbar thumb is fully rounded (10px) with a 2px ground-coloured inset, and text selection uses Selection Tint. Focus outlines are 2px verde with 3px offset. The mosaic mark is built of 10px tiles with 1.5px corner radius on a 12px grid and splits into a left half (`.tl`) and right half (`.tr`) with a crack between them.
 
 ## Components
 
