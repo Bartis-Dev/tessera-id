@@ -84,7 +84,7 @@ The route for `id.bartis.dev` is commented out in `wrangler.jsonc` until cutover
 ## Import, cutover and rollback
 
 1. Copy Pocket ID's SQLite file from the volume on the Docker host (v2.19.2 schema; the spike notes in the spec list what was checked).
-2. `node scripts/import-pocketid.mjs pocket-id.db out.sql`, then `npx wrangler d1 execute idp --remote --file out.sql`. IDs are kept (so `sub` stays), passkeys keep working (sign counters start at 0). Imported clients get an unusable random secret.
+2. `node scripts/import-pocketid.mjs pocket-id.db out.sql`, then `npx wrangler d1 execute idp --remote --env="" --file out.sql` (staging: `npx wrangler d1 execute idp-staging --remote -e staging --file out.sql`). IDs are kept (so `sub` stays), passkeys keep working (sign counters start at 0). Imported clients get an unusable random secret.
 3. Test on staging (`idp-test.bartis.dev`, import into `idp-staging` first) with a fresh passkey and a test client (passkeys of the real domain do not work there); run the Go flow against it.
 4. Cutover: enable the custom-domain route in `wrangler.jsonc`, `wrangler deploy` (this replaces the DNS-only A record of `id.bartis.dev`). In the admin UI edit the filer2 client and remove the `http://localhost:8080/auth/callback` redirect URI (it is only there for the import/testing phase), and rotate the secret of every imported client, put the new secrets into LabExtend's swarm secret and filer2's config, create a new API key for filer2. Sign in to LabExtend and filer2, run a filer2 invite.
 5. Keep Pocket ID stopped but intact for two weeks.
@@ -93,7 +93,8 @@ The route for `id.bartis.dev` is commented out in `wrangler.jsonc` until cutover
 ## Recovery: owner lost all passkeys
 
 ```sh
-node scripts/login-link.mjs <username> --remote
+node scripts/login-link.mjs <username> --remote            # production
+node scripts/login-link.mjs <username> --remote --env staging   # staging (idp-test.bartis.dev)
 ```
 
 Prints a single-use link valid for one hour (uses `wrangler d1 execute`, so it needs the Cloudflare login on that machine). Open it, press Continue, add a passkey.
