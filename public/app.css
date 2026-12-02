@@ -304,7 +304,7 @@ form.stack .btn { justify-self: start; }
   .table-wrap tbody tr:last-child { border-bottom: 0; }
   .table-wrap td { padding: var(--s1) 0; border: 0; }
   .table-wrap td.mono, .table-wrap td .mono { font-size: 0.75rem; }
-  .table-wrap td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.8125rem; }
+  .table-wrap td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-family: var(--font); font-size: 0.8125rem; }
 }
 
 @media (max-width: 420px) {
