@@ -1,6 +1,7 @@
 // Usage: node scripts/login-link.mjs <username> [--remote] [--base <url>]
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 const USERNAME_RE = /^[A-Za-z0-9_.@-]{1,64}$/;
 const TTL = 3600;
@@ -23,25 +24,28 @@ if (rest.length !== 1 || !USERNAME_RE.test(username)) usage();
 const token = randomBytes(32).toString("base64url");
 const hash = createHash("sha256").update(token).digest("base64url");
 // username and hash only contain characters that need no SQL escaping.
-const sql = `INSERT INTO login_links (token_hash, user_id, expires_at) SELECT '${hash}', id, unixepoch() + ${TTL} FROM users WHERE lower(username) = lower('${username}')`;
+const sql = `INSERT INTO login_links (token_hash, user_id, expires_at) SELECT '${hash}', id, unixepoch() + ${TTL} FROM users WHERE lower(username) = lower('${username}'); SELECT count(*) AS n FROM login_links WHERE token_hash = '${hash}'`;
 
+const wrangler = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
 let out;
 try {
-  // shell only on Windows, where npx is a .cmd; every argument here is validated or generated.
-  out = execFileSync("npx", ["wrangler", "d1", "execute", "idp", remote ? "--remote" : "--local", "--json", "--command", sql],
-    { encoding: "utf8", shell: process.platform === "win32" });
+  out = execFileSync(process.execPath, [wrangler, "d1", "execute", "idp", remote ? "--remote" : "--local", "--json", "--command", sql], { encoding: "utf8" });
 } catch (e) {
   console.error(`wrangler failed: ${String(e.stderr || e.message).slice(0, 500)}`);
   process.exit(1);
 }
-let changes;
+// Skip any banner: JSON output starts at the first line that begins with "[".
+let inserted;
 try {
-  changes = JSON.parse(out.slice(out.indexOf("[")))[0]?.meta?.changes;
+  const start = out.search(/^\[/m);
+  if (start < 0) throw new Error("no JSON");
+  // meta.changes is not reported by local D1, so a trailing SELECT proves the row exists.
+  inserted = JSON.parse(out.slice(start)).at(-1)?.results?.[0]?.n;
 } catch {
-  console.error("could not parse wrangler output");
+  console.error("could not parse wrangler JSON output");
   process.exit(1);
 }
-if (!changes) {
+if (inserted !== 1) {
   console.error(`no such user: ${username}`);
   process.exit(1);
 }

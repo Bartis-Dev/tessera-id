@@ -5,8 +5,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../scripts/import-pocketid.mjs", import.meta.url).pathname.replace(/^\/(\w:)/, "$1");
+const SCRIPT = fileURLToPath(new URL("../scripts/import-pocketid.mjs", import.meta.url));
 const MIGRATION = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8");
 
 function fixture({ restrictedWithoutGroups = false } = {}) {
