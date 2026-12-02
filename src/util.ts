@@ -1,4 +1,4 @@
-const b64url = (b: ArrayBuffer | Uint8Array): string => {
+export const b64url = (b: ArrayBuffer | Uint8Array): string => {
   const bytes = b instanceof Uint8Array ? b : new Uint8Array(b);
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -37,3 +37,22 @@ export const esc = (s: string): string =>
 export const now = (): number => Math.floor(Date.now() / 1000);
 
 export const newId = (): string => crypto.randomUUID();
+
+export const fromB64url = (s: string): Uint8Array<ArrayBuffer> => {
+  const bin = atob(s.replaceAll("-", "+").replaceAll("_", "/"));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+
+// Throws a ready-made error Response (413 / 400) that callers return as-is.
+export async function readJson(req: Request, maxBytes: number): Promise<unknown> {
+  const declared = Number(req.headers.get("content-length") ?? 0);
+  if (declared > maxBytes) throw json({ error: "Request too large" }, 413);
+  // Content-Length can be absent or wrong, so the real length is checked too.
+  const text = await req.text();
+  if (new TextEncoder().encode(text).length > maxBytes) throw json({ error: "Request too large" }, 413);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw json({ error: "Malformed JSON" }, 400);
+  }
+}

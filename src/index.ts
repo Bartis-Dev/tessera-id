@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { discovery, jwksRoute } from "./keys";
+import { loginOptionsRoute, loginVerifyRoute, registerOptionsRoute, registerVerifyRoute } from "./passkeys";
 
 type Handler = (req: Request, env: Env, ctx: ExecutionContext, m: RegExpMatchArray) => Response | Promise<Response>;
 
@@ -7,6 +8,10 @@ type Handler = (req: Request, env: Env, ctx: ExecutionContext, m: RegExpMatchArr
 const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/\.well-known\/openid-configuration$/, discovery],
   ["GET", /^\/\.well-known\/jwks\.json$/, jwksRoute],
+  ["POST", /^\/webauthn\/login\/options$/, loginOptionsRoute],
+  ["POST", /^\/webauthn\/login\/verify$/, loginVerifyRoute],
+  ["POST", /^\/webauthn\/register\/options$/, registerOptionsRoute],
+  ["POST", /^\/webauthn\/register\/verify$/, registerVerifyRoute],
 ];
 
 // Also mirrored in public/_headers for static assets (test/headers.test.ts keeps them in sync).
