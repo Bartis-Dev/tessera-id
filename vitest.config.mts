@@ -13,8 +13,6 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
-        // The pool bundles an older workerd (max 2026-08-22) than wrangler.jsonc's date.
-        compatibilityDate: "2026-08-01",
         bindings: {
           ISSUER: "https://id.test",
           ORIGIN: "https://id.test",

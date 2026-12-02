@@ -2,7 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "idp",
   "main": "src/index.ts",
-  "compatibility_date": "2026-11-01",
+  "compatibility_date": "2026-08-01",
+  // Pinned to what @cloudflare/vitest-pool-workers 0.23.0 supports (workerd up to 2026-08-22) so tests match prod.
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   // Enable at cutover:

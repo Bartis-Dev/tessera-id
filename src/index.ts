@@ -5,13 +5,18 @@ type Handler = (req: Request, env: Env, ctx: ExecutionContext, m: RegExpMatchArr
 // Later tasks append [method, pattern, handler] rows here.
 const routes: [string, RegExp, Handler][] = [];
 
+// Also mirrored in public/_headers for static assets (test/headers.test.ts keeps them in sync).
+export const SECURITY_HEADERS: Record<string, string> = {
+  "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+};
+
 export function withSecurityHeaders(res: Response): Response {
   // Responses from fetch() (assets) have immutable headers, so rebuild.
   const out = new Response(res.body, res);
-  out.headers.set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
-  out.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
-  out.headers.set("X-Content-Type-Options", "nosniff");
-  out.headers.set("Referrer-Policy", "no-referrer");
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
   return out;
 }
 

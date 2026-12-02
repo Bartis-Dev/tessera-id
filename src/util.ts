@@ -1,6 +1,9 @@
-const b64url = (b: ArrayBuffer | Uint8Array): string =>
-  btoa(String.fromCharCode(...new Uint8Array(b instanceof ArrayBuffer ? b : b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))))
-    .replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const b64url = (b: ArrayBuffer | Uint8Array): string => {
+  const bytes = b instanceof Uint8Array ? b : new Uint8Array(b);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+};
 
 export const randomToken = (): string => b64url(crypto.getRandomValues(new Uint8Array(32)));
 
