@@ -1,5 +1,7 @@
 import type { Env } from "./env";
 import { discovery, jwksRoute } from "./keys";
+import { apiRoutes } from "./api";
+import { linkRoutes } from "./links";
 import { errorPage, pageRoutes } from "./pages";
 import { authorizeRoute, tokenRoute, userinfoRoute } from "./oidc";
 import { loginOptionsRoute, loginVerifyRoute, registerOptionsRoute, registerVerifyRoute } from "./passkeys";
@@ -18,6 +20,8 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/webauthn\/login\/verify$/, loginVerifyRoute],
   ["POST", /^\/webauthn\/register\/options$/, registerOptionsRoute],
   ["POST", /^\/webauthn\/register\/verify$/, registerVerifyRoute],
+  ...linkRoutes,
+  ...apiRoutes,
   ...pageRoutes,
 ];
 

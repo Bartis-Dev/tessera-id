@@ -35,3 +35,9 @@ export async function seedClient(o: { redirectUris: string[]; groups?: string[] 
 
 // Cookie header value (name=value only) for a passkey-fresh session.
 export const signedInCookie = async (userId: string): Promise<string> => (await createSession(env, userId, true)).split(";")[0];
+
+export async function seedApiKey(name = "test"): Promise<string> {
+  const key = randomToken();
+  await env.DB.prepare("INSERT INTO api_keys (key_hash, name, created_at) VALUES (?1, ?2, ?3)").bind(await sha256(key), name, now()).run();
+  return key;
+}

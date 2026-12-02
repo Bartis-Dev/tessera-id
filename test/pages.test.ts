@@ -150,3 +150,12 @@ it("sign-out clears the cookie, deletes the row and redirects", async () => {
   expect(r.headers.get("set-cookie")).toContain("Max-Age=0");
   expect((await env.DB.prepare("SELECT COUNT(*) n FROM sessions").first<any>()).n).toBe(0);
 });
+
+it("pages are no-store and ?ok=added shows its flash", async () => {
+  const cookie = await createSession(env, U1, true);
+  expect((await get("/signin")).headers.get("cache-control")).toBe("no-store");
+  expect((await get("/missing")).headers.get("cache-control")).toBe("no-store");
+  const r = await get("/account?ok=added", cookie);
+  expect(r.headers.get("cache-control")).toBe("no-store");
+  expect(await r.text()).toContain("Passkey added.");
+});

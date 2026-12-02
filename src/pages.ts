@@ -34,17 +34,22 @@ ${body}
 </html>`;
 }
 
+const noStore = (res: Response): Response => {
+  res.headers.set("cache-control", "no-store");
+  return res;
+};
+
 export function errorPage(message: string, status: number): Response {
-  return html(layout("Error", `<section class="card"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><p><a href="/account">Back to your account</a></p></section>`), status);
+  return noStore(html(layout("Error", `<section class="card"><h1>Something went wrong</h1><p class="alert-text">${esc(message)}</p><p><a href="/account">Back to your account</a></p></section>`), status));
 }
 
-const FLASH: Record<string, string> = { renamed: "Passkey renamed.", deleted: "Passkey deleted." };
+const FLASH: Record<string, string> = { renamed: "Passkey renamed.", deleted: "Passkey deleted.", added: "Passkey added." };
 
 const fmt = (t: number | null) => (t === null ? "Never" : new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC");
 
 function signin(req: Request): Response {
   const ret = safeReturn(new URL(req.url).searchParams.get("return"));
-  return html(
+  return noStore(html(
     layout(
       "Sign in",
       `<section class="card">
@@ -56,7 +61,7 @@ function signin(req: Request): Response {
 <script src="/webauthn.umd.js" defer></script>
 <script src="/passkey.js" defer></script>`,
     ),
-  );
+  ));
 }
 
 type Cred = { id: string; name: string; created_at: number; last_used_at: number | null };
@@ -77,7 +82,7 @@ async function account(req: Request, env: Env): Promise<Response> {
 </td>
 </tr>`).join("\n");
   const flash = FLASH[q.get("ok") ?? ""];
-  return html(
+  return noStore(html(
     layout(
       "Your passkeys",
       `<h1>Your passkeys</h1>
@@ -98,7 +103,7 @@ ${q.get("new") === "1" ? '<p class="notice">Add a passkey now so you can sign in
 <script src="/passkey.js" defer></script>`,
       s.user,
     ),
-  );
+  ));
 }
 
 function nameFrom(form: URLSearchParams): string | null {
