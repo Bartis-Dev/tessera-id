@@ -6,8 +6,8 @@
   // Pinned to what @cloudflare/vitest-pool-workers 0.23.0 supports (workerd up to 2026-08-22) so tests match prod.
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
-  // Enable at cutover:
-  // "routes": [{ "pattern": "id.bartis.dev", "custom_domain": true }],
+  // Live since the cutover on 2026-12-02 (Pocket ID stopped, volume kept).
+  "routes": [{ "pattern": "id.bartis.dev", "custom_domain": true }],
   "observability": { "enabled": true },
   "triggers": { "crons": ["*/10 * * * *"] },
   "assets": { "directory": "./public", "binding": "ASSETS" },
@@ -23,7 +23,7 @@
     { "name": "API_LIMIT", "namespace_id": "7402", "simple": { "limit": 120, "period": 60 } }
   ],
   // D1 is created at deploy time (EU jurisdiction); replace the id then.
-  "d1_databases": [{ "binding": "DB", "database_name": "idp", "database_id": "LOCAL_ONLY_REPLACE_AT_DEPLOY", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "idp", "database_id": "d0071625-96b7-4175-b4a4-cdd1793a1818", "migrations_dir": "migrations" }],
   // Staging: own Worker, own D1, own domain. Not inherited by envs (must be repeated): vars, d1_databases, ratelimits.
   // Inherited when omitted: compatibility_*, workers_dev, observability, triggers (cron), assets.
   "env": {
