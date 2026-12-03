@@ -127,13 +127,17 @@ async function registerVerify(req: Request, env: Env): Promise<Response> {
     const { credential, credentialDeviceType, credentialBackedUp } = v.registrationInfo;
     const name = (typeof body.name === "string" ? body.name.trim() : "").slice(0, 64) || "Passkey";
     // A duplicate credential id violates the primary key and lands in the catch.
-    await env.DB.prepare(
-      "INSERT INTO credentials (id, user_id, public_key, sign_count, transports, backup_eligible, backup_state, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-    ).bind(
-      credential.id, s.user.id, credential.publicKey.slice().buffer, credential.counter,
-      JSON.stringify(cleanTransports(r.response.transports)),
-      credentialDeviceType === "multiDevice" ? 1 : 0, credentialBackedUp ? 1 : 0, name, now(),
-    ).run();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO credentials (id, user_id, public_key, sign_count, transports, backup_eligible, backup_state, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+      ).bind(
+        credential.id, s.user.id, credential.publicKey.slice().buffer, credential.counter,
+        JSON.stringify(cleanTransports(r.response.transports)),
+        credentialDeviceType === "multiDevice" ? 1 : 0, credentialBackedUp ? 1 : 0, name, now(),
+      ),
+      // Once onboarded, the user is no longer an invitee: scoped keys must not mint links for them even if their passkeys are deleted later.
+      env.DB.prepare("UPDATE users SET created_by_scoped_key = 0 WHERE id = ?1").bind(s.user.id),
+    ]);
     return json({ ok: true });
   } catch (e) {
     console.warn("passkey registration failed:", e instanceof Error ? e.message : "error");

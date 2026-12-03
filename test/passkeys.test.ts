@@ -224,3 +224,11 @@ it("refuses register options when the user already has 20 passkeys", async () =>
   expect(res.status).toBe(400);
   expect(await res.json()).toEqual({ error: "You can have at most 20 passkeys." });
 });
+
+it("registering a passkey ends the scoped-key invitee status", async () => {
+  await env.DB.prepare("UPDATE users SET created_by_scoped_key = 1 WHERE id = ?1").bind(U1).run();
+  const { res } = await register(U1);
+  expect(res.status).toBe(200);
+  const u = await env.DB.prepare("SELECT created_by_scoped_key AS f FROM users WHERE id = ?1").bind(U1).first<{ f: number }>();
+  expect(u!.f).toBe(0);
+});
