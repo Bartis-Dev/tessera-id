@@ -105,6 +105,19 @@ describe("end-session", () => {
     expect(await sessions()).toBe(0);
   });
 
+  it("cross-site RP POST without cookie (SameSite=Lax) is replayed as a GET that signs out", async () => {
+    const { cookie, hint } = await setup();
+    const r = await post({ id_token_hint: hint, post_logout_redirect_uri: OUT, state: "x", confirm: "1" }, undefined, "https://app.test");
+    expect(r.status).toBe(303);
+    const loc = r.headers.get("location")!;
+    expect(loc).toBe(`/end-session?${new URLSearchParams({ id_token_hint: hint, post_logout_redirect_uri: OUT, state: "x" })}`);
+    expect(r.headers.get("set-cookie")).toBeNull();
+    const g = await SELF.fetch(`${I}${loc}`, { redirect: "manual", headers: { cookie } });
+    expect(g.status).toBe(302);
+    expect(g.headers.get("location")).toBe(`${OUT}?state=x`);
+    expect(await sessions()).toBe(0);
+  });
+
   it("hint signed by an unknown kid is treated as no hint", async () => {
     const { cookie, client, userId } = await setup();
     const { privateKey } = await generateKeyPair("RS256");

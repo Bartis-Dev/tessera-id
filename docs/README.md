@@ -47,7 +47,7 @@ Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_I
 
 API keys have a role, chosen when the key is created in the admin UI:
 
-- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that were created through a scoped key (`users.created_by_scoped_key`), have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account, even a passkey-less one made in the admin UI or whose passkeys were deleted, or reach LabExtend's groups; the rule is re-checked when the link is used, and revoking the key invalidates its links; users it creates always have `email_verified: false`). Every other API route answers 403.
+- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that were created through a scoped key (`users.created_by_scoped_key`), have no passkey and belong solely to `API_GROUPS` groups (any scoped key, not only the one that created the user, so filer2 keeps working after a key rotation; a leaked key cannot take over an existing account, even a passkey-less one made in the admin UI or whose passkeys were deleted, or reach LabExtend's groups; the rule is re-checked when the link is used, and revoking the key invalidates its links; users it creates always have `email_verified: false`). Residual risk: a leaked scoped key can claim a still-pending invitation before the invitee does and add its own passkey; revoke the key and delete that user if that is suspected. Applying migration 0002 deletes all pending sign-in links and marks every existing user as not created by a scoped key, so invitations that were pending before 0002 must be re-issued from the admin UI. Every other API route answers 403.
 - `admin` (Terraform): the full admin API, equivalent to an admin account (it can create admins and sign-in links for anyone). Treat it like the owner's passkey: keep it in the password manager or the Terraform backend's secret store only. Login links it mints are bound to the key and stop working when the key is revoked; the user page in the admin UI shows the number of open sign-in links and can revoke them.
 
 Not implemented on purpose: `/api/version/current` (so the provider uses the legacy single-secret endpoint), custom claims, logos, application configuration, SCIM, LDAP. `requiresReauthentication`, PAR and federated client credentials are rejected with 400.
@@ -89,7 +89,7 @@ npx wrangler deploy --env=""
 
 Staging has its own data, so there is nothing to reset: delete and recreate the `tessera-staging` database (or just rerun the import) when you want a clean slate. Passkeys are bound to `id-test.bartis.dev` there.
 
-The route for `id.bartis.dev` is commented out in `wrangler.jsonc` until cutover (see below). A deployed production Worker without the route has no public URL (`workers_dev` is off).
+Production serves `id.bartis.dev` through the custom-domain route in `wrangler.jsonc` (`workers_dev` is off, so there is no other public URL).
 
 ## Import, cutover and rollback
 

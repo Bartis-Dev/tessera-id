@@ -18,7 +18,7 @@ UPDATE clients SET is_group_restricted = 1 WHERE id IN (SELECT client_id FROM cl
 -- Links minted by a scoped API key carry that key's hash so consume can re-check the key's limits.
 ALTER TABLE login_links ADD COLUMN api_key_hash TEXT;
 
--- Scoped API keys may only invite users they created themselves.
+-- Scoped API keys may only invite users created through a scoped key (any scoped key, so key rotation keeps invites working).
 ALTER TABLE users ADD COLUMN created_by_scoped_key INTEGER NOT NULL DEFAULT 0;
 
 -- Links minted before this migration have an unknown origin (admin UI or a scoped key) and would skip the key binding and re-check.

@@ -49,6 +49,13 @@ async function endSession(req: Request, env: Env): Promise<Response> {
       const all = p.getAll(k);
       if (all.length > 1 || (all[0] ?? "").length > (MAX[k] ?? 2048)) throw new Bad();
     }
+    const session = await getSession(env, req);
+    // A cross-site POST from an RP carries no SameSite=Lax cookie; replay it as a top-level GET, which does.
+    if (post && !session && !sameOrigin(req, env)) {
+      const q = new URLSearchParams();
+      for (const k of PARAMS) if (p.has(k)) q.set(k, p.get(k)!);
+      return noStore(redirect(`/end-session?${q}`, 303));
+    }
     const hint = p.get("id_token_hint");
     const claims = hint ? await verifyHint(env, hint) : null; // null: no usable hint
     const given = p.get("client_id");
@@ -66,7 +73,6 @@ async function endSession(req: Request, env: Env): Promise<Response> {
       if (state) dest.searchParams.set("state", state);
     }
     const confirmed = post && p.get("confirm") === "1" && sameOrigin(req, env);
-    const session = await getSession(env, req);
     if (session) {
       const proven = claims !== null && claims.sub !== null && claims.sub === session.user.id;
       if (!proven && !confirmed) return confirmPage(p);
