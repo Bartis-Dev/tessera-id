@@ -98,7 +98,7 @@ is needed). Cron every 10 min deletes expired rows.
 - `GET /.well-known/openid-configuration`, `GET /.well-known/jwks.json`
 - `GET /authorize`: requires `response_type=code`, known `client_id`, `redirect_uri` exactly equal
   to a registered one (string compare, no prefix/wildcard), `code_challenge` with method `S256`
-  (PKCE mandatory for every client), `scope` containing `openid`. Errors before the redirect URI
+  (PKCE mandatory for every client; since 2026-12-03 per client, see plans/2026-12-03-admin-api.md S5), `scope` containing `openid`. Errors before the redirect URI
   is validated are shown as a page, never redirected. No session -> passkey sign-in page, then
   continue. Signed-in user not allowed by `client_groups` -> error page. Otherwise issue code
   and redirect with `code` + `state`.

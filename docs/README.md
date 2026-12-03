@@ -71,7 +71,7 @@ Key rotation:
 
 ## Deploy
 
-Applying migration 0002 invalidates outstanding sign-in links (their origin is unknown); re-issue any that are still needed.
+Applying migration 0002 invalidates outstanding sign-in links (their origin is unknown); re-issue any that are still needed. The old Worker keeps running between `migrations apply` and the end of `deploy`; links it mints in that window carry no key binding, so right after the deploy run `npx wrangler d1 execute <db> --remote --command "DELETE FROM login_links WHERE api_key_hash IS NULL"` (this also drops admin-UI links from that minute; re-issue them). Users filer2 creates in that window are not flagged as invitees; re-invite them from the admin UI.
 
 Staging first, production after. Staging is a separate Worker (`tessera-staging`) with its own D1 (`tessera-staging`) on `id-test.bartis.dev` (`env.staging` in `wrangler.jsonc`). Wrangler does not inherit `vars`, `d1_databases` and `ratelimits` into an environment, so they are repeated there; `triggers` (cron), `assets`, `observability`, `compatibility_*` and `workers_dev` are inherited. With environments defined, wrangler asks for an explicit target: use `-e staging` or `--env=""` for production.
 
