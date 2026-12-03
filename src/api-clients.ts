@@ -1,5 +1,5 @@
 import { validateUris } from "./admin";
-import { allExist, body, err, type GroupRow, GROUP_COLS, groupDto, idList, type Handler, paging, pagination, type Role } from "./api";
+import { allExist, body, clientDeleteStatements, err, type GroupRow, GROUP_COLS, groupDto, idList, type Handler, paging, pagination, type Role } from "./api";
 import type { Env } from "./env";
 import { json, newId, now, randomToken, sha256 } from "./util";
 
@@ -7,7 +7,7 @@ type ClientRow = {
   id: string; name: string; redirect_uris: string; logout_redirect_uris: string; is_public: number; pkce_required: number; is_group_restricted: number; launch_url: string | null;
 };
 const CLIENT_COLS = "id, name, redirect_uris, logout_redirect_uris, is_public, pkce_required, is_group_restricted, launch_url";
-const CLIENT_ID = /^[A-Za-z0-9._~-]{1,128}$/;
+const CLIENT_ID = /^(?!\.+$)[A-Za-z0-9._~-]{1,128}$/;
 const SECRET = /^[\x21-\x7e]{24,256}$/;
 
 const clientDto = (c: ClientRow, groups: GroupRow[]) => ({
@@ -101,7 +101,7 @@ async function updateClient(req: Request, env: Env, m: RegExpMatchArray) {
 }
 
 async function deleteClient(_req: Request, env: Env, m: RegExpMatchArray) {
-  const r = await env.DB.prepare("DELETE FROM clients WHERE id = ?1").bind(m[1]).run();
+  const r = (await env.DB.batch(clientDeleteStatements(env, m[1])))[2];
   return r.meta.changes > 0 ? new Response(null, { status: 204 }) : err("Client not found", 404);
 }
 

@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/import-pocketid.mjs", import.meta.url));
 const MIGRATION = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8");
+const MIGRATION2 = readFileSync(new URL("../migrations/0002_admin_api.sql", import.meta.url), "utf8");
 
-function fixture({ restrictedWithoutGroups = false } = {}) {
+function fixture({ restrictedWithoutGroups = false, noRestrictedColumn = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tessera-import-"));
   const path = join(dir, "pocket.db");
   const db = new DatabaseSync(path);
@@ -19,7 +20,7 @@ function fixture({ restrictedWithoutGroups = false } = {}) {
     CREATE TABLE user_groups (id TEXT PRIMARY KEY, created_at DATETIME, friendly_name TEXT, name TEXT);
     CREATE TABLE user_groups_users (user_id TEXT, user_group_id TEXT);
     CREATE TABLE webauthn_credentials (id TEXT PRIMARY KEY, created_at DATETIME, name TEXT, credential_id BLOB, public_key BLOB, attestation_type TEXT, transport BLOB, user_id TEXT, backup_eligible BOOLEAN, backup_state BOOLEAN, aaguid BLOB);
-    CREATE TABLE oidc_clients (id TEXT PRIMARY KEY, created_at DATETIME, name TEXT, callback_urls BLOB, is_group_restricted BOOLEAN);
+    CREATE TABLE oidc_clients (id TEXT PRIMARY KEY, created_at DATETIME, name TEXT, callback_urls BLOB${noRestrictedColumn ? "" : ", is_group_restricted BOOLEAN"});
     CREATE TABLE oidc_clients_allowed_user_groups (user_group_id TEXT, oidc_client_id TEXT);
   `);
   db.exec(`
@@ -29,8 +30,8 @@ function fixture({ restrictedWithoutGroups = false } = {}) {
     INSERT INTO user_groups VALUES ('g-2', '2026-11-10 12:00:00+00:00', 'Lab', 'labextend');
     INSERT INTO user_groups VALUES ('g-3', 'garbage', 'Lab admins', 'labextend-admins');
     INSERT INTO user_groups_users VALUES ('u-1', 'g-1'), ('u-1', 'g-2'), ('u-2', 'g-2');
-    INSERT INTO oidc_clients VALUES ('c-1', '2026-11-10 12:00:00+00:00', 'filer2', '["https://f.example/cb","http://localhost:8080/auth/callback"]', 1);
-    INSERT INTO oidc_clients VALUES ('c-2', '2026-11-10 12:00:00+00:00', 'labextend', '["https://l.example/cb"]', ${restrictedWithoutGroups ? 1 : 0});
+    INSERT INTO oidc_clients VALUES ('c-1', '2026-11-10 12:00:00+00:00', 'filer2', '["https://f.example/cb","http://localhost:8080/auth/callback"]'${noRestrictedColumn ? "" : ", 1"});
+    INSERT INTO oidc_clients VALUES ('c-2', '2026-11-10 12:00:00+00:00', 'labextend', '["https://l.example/cb"]'${noRestrictedColumn ? "" : `, ${restrictedWithoutGroups ? 1 : 0}`});
     INSERT INTO oidc_clients_allowed_user_groups VALUES ('g-1', 'c-1');
   `);
   const ins = db.prepare("INSERT INTO webauthn_credentials VALUES (?,?,?,?,?,?,?,?,?,?,?)");
@@ -55,6 +56,7 @@ test("imports Pocket ID data into the tessera schema", () => {
 
   const db = new DatabaseSync(":memory:");
   db.exec(MIGRATION);
+  db.exec(MIGRATION2);
   db.exec(readFileSync(out, "utf8"));
   const n = (t) => db.prepare(`SELECT count(*) AS n FROM ${t}`).get().n;
   assert.deepEqual([n("users"), n("groups"), n("group_members"), n("credentials"), n("clients"), n("client_groups")], [2, 3, 3, 3, 2, 1]);
@@ -84,13 +86,32 @@ test("imports Pocket ID data into the tessera schema", () => {
   assert.match(clients[0].secret_hash, /^[A-Za-z0-9_-]{43}$/);
   assert.notEqual(clients[0].secret_hash, clients[1].secret_hash);
   assert.deepEqual(db.prepare("SELECT * FROM client_groups").all().map((x) => ({ ...x })), [{ client_id: "c-1", group_id: "g-1" }]);
+  // 0002 ran before the import, so the importer itself must set the restriction.
+  assert.deepEqual(clients.map((c) => c.is_group_restricted), [1, 0]);
+  assert.deepEqual(db.prepare("SELECT id, friendly_name FROM groups ORDER BY id").all().map((x) => ({ ...x })), [
+    { id: "g-1", friendly_name: "Filer" }, { id: "g-2", friendly_name: "Lab" }, { id: "g-3", friendly_name: "Lab admins" },
+  ]);
 });
 
-test("restricted client without groups aborts", () => {
-  const { dir, path } = fixture({ restrictedWithoutGroups: true });
+function importInto(opts) {
+  const { dir, path } = fixture(opts);
   const out = join(dir, "out.sql");
   const r = run(path, out);
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /labextend/);
-  assert.throws(() => readFileSync(out));
+  assert.equal(r.status, 0, r.stderr);
+  const db = new DatabaseSync(":memory:");
+  db.exec(MIGRATION);
+  db.exec(MIGRATION2);
+  db.exec(readFileSync(out, "utf8"));
+  return db;
+}
+
+test("without Pocket ID's flag column, clients with groups are restricted", () => {
+  const db = importInto({ noRestrictedColumn: true });
+  assert.deepEqual(db.prepare("SELECT id, is_group_restricted AS r FROM clients ORDER BY id").all().map((x) => ({ ...x })), [{ id: "c-1", r: 1 }, { id: "c-2", r: 0 }]);
+});
+
+test("restricted client without groups imports as restricted (admits nobody)", () => {
+  const db = importInto({ restrictedWithoutGroups: true });
+  assert.equal(db.prepare("SELECT is_group_restricted AS r FROM clients WHERE id = 'c-2'").get().r, 1);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM client_groups WHERE client_id = 'c-2'").get().n, 0);
 });

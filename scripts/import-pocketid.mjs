@@ -67,10 +67,12 @@ const add = (table, stmt) => {
 
 try {
   const users = all("SELECT id, created_at, username, email, first_name, last_name, is_admin, disabled FROM users ORDER BY created_at, id");
-  const groups = all("SELECT id, created_at, name FROM user_groups ORDER BY created_at, id");
+  const groups = all("SELECT id, created_at, name, friendly_name FROM user_groups ORDER BY created_at, id");
   const members = all("SELECT user_id, user_group_id FROM user_groups_users");
   const creds = all("SELECT id, created_at, name, credential_id, public_key, transport, user_id, backup_eligible, backup_state FROM webauthn_credentials ORDER BY created_at, id");
-  const clients = all("SELECT id, created_at, name, callback_urls, is_group_restricted FROM oidc_clients ORDER BY created_at, id");
+  // Older Pocket ID versions have no is_group_restricted column: then "has allowed groups" means restricted.
+  const hasFlag = all("PRAGMA table_info(oidc_clients)").some((col) => col.name === "is_group_restricted");
+  const clients = all(`SELECT id, created_at, name, callback_urls, ${hasFlag ? "is_group_restricted" : "NULL AS is_group_restricted"} FROM oidc_clients ORDER BY created_at, id`);
   const allowed = all("SELECT user_group_id, oidc_client_id FROM oidc_clients_allowed_user_groups");
 
   const groupsOf = new Map();
@@ -78,12 +80,7 @@ try {
     if (!groupsOf.has(a.oidc_client_id)) groupsOf.set(a.oidc_client_id, []);
     groupsOf.get(a.oidc_client_id).push(a.user_group_id);
   }
-  // Our model cannot express "nobody may use this client".
-  for (const c of clients) {
-    if (bool(c.is_group_restricted) && !groupsOf.get(c.id)?.length) {
-      throw new Error(`client "${c.name}" is group-restricted with no allowed groups; fix it in Pocket ID first`);
-    }
-  }
+  const restricted = (c) => (hasFlag ? bool(c.is_group_restricted) : groupsOf.get(c.id)?.length ? 1 : 0);
 
   for (const u of users) {
     const t = ts(u.created_at);
@@ -91,7 +88,7 @@ try {
       `INSERT INTO users (id, username, email, first_name, last_name, is_admin, disabled_at, created_at, updated_at) VALUES (${q(u.id)}, ${q(u.username)}, ${qn(u.email || null)}, ${q(u.first_name ?? "")}, ${q(u.last_name ?? "")}, ${bool(u.is_admin)}, ${bool(u.disabled) ? importTime : "NULL"}, ${t}, ${t});`);
   }
   for (const g of groups) {
-    add("groups", `INSERT INTO groups (id, name, created_at) VALUES (${q(g.id)}, ${q(g.name)}, ${ts(g.created_at)});`);
+    add("groups", `INSERT INTO groups (id, name, friendly_name, created_at) VALUES (${q(g.id)}, ${q(g.name)}, ${q(String(g.friendly_name ?? "").trim() || g.name)}, ${ts(g.created_at)});`);
   }
   for (const m of members) {
     add("group_members", `INSERT INTO group_members (group_id, user_id) VALUES (${q(m.user_group_id)}, ${q(m.user_id)});`);
@@ -106,12 +103,11 @@ try {
     // Random secret nobody knows: the client stays unusable until an admin rotates it.
     const unusable = createHash("sha256").update(randomBytes(32)).digest("base64url");
     add("clients",
-      `INSERT INTO clients (id, name, secret_hash, redirect_uris, created_at) VALUES (${q(c.id)}, ${q(c.name)}, ${q(unusable)}, ${q(JSON.stringify(urls(c.callback_urls)))}, ${ts(c.created_at)});`);
+      `INSERT INTO clients (id, name, secret_hash, redirect_uris, is_group_restricted, created_at) VALUES (${q(c.id)}, ${q(c.name)}, ${q(unusable)}, ${q(JSON.stringify(urls(c.callback_urls)))}, ${restricted(c)}, ${ts(c.created_at)});`);
     rotate.push(`rotate the secret of ${c.name} in the admin UI`);
-    if (bool(c.is_group_restricted)) {
-      for (const gid of groupsOf.get(c.id)) {
-        add("client_groups", `INSERT INTO client_groups (client_id, group_id) VALUES (${q(c.id)}, ${q(gid)});`);
-      }
+    // Kept even when the client is not restricted, like Pocket ID does.
+    for (const gid of groupsOf.get(c.id) ?? []) {
+      add("client_groups", `INSERT INTO client_groups (client_id, group_id) VALUES (${q(c.id)}, ${q(gid)});`);
     }
   }
 

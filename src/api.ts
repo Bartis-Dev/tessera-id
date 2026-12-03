@@ -97,7 +97,8 @@ function parseUser(b: Record<string, unknown>, role: Role): Fields | Response {
   if (adm && !admin) return err("API keys cannot create admins", 400);
   return {
     username, email: noEmail ? null : (email as string), first: (firstName as string | undefined) ?? "", last: (lastName as string | null | undefined) ?? "",
-    display: (displayName as string | null | undefined) ?? "", verified: emailVerified === false ? 0 : 1, admin: adm ? 1 : 0, locale: (locale as string | null | undefined) ?? null, disabled: disabled ? 1 : 0,
+    display: (displayName as string | null | undefined) ?? "", // Scoped keys cannot vouch for an address: a verified flag would let a leaked key impersonate by email.
+    verified: !admin || emailVerified === false ? 0 : 1, admin: adm ? 1 : 0, locale: (locale as string | null | undefined) ?? null, disabled: disabled ? 1 : 0,
   };
 }
 
@@ -123,9 +124,23 @@ async function getUser(_req: Request, env: Env, m: RegExpMatchArray) {
 }
 
 // "Active admin" = is_admin and not disabled. Every guard below is part of the single UPDATE/DELETE
-// statement, so two concurrent requests cannot both remove the last one.
+// statement, so two concurrent requests cannot both remove the last one. ?1 must be the target user id.
 const OTHER_ACTIVE_ADMIN = "EXISTS (SELECT 1 FROM users o WHERE o.id != ?1 AND o.is_admin = 1 AND o.disabled_at IS NULL)";
-const LAST_ADMIN = "cannot remove the last active admin";
+export const LAST_ADMIN = "cannot remove the last active admin";
+// `removing` is a SQL condition that is true when the statement takes the admin role away (demote, disable, delete).
+export const keepLastAdmin = (removing: string) => `(NOT (is_admin = 1 AND disabled_at IS NULL AND (${removing})) OR ${OTHER_ACTIVE_ADMIN})`;
+
+// A disabled user must not keep any live credential (login links would work again after re-enabling).
+export const disabledCleanup = (env: Env, id: string) =>
+  ["sessions", "access_tokens", "auth_codes", "login_links"].map((tbl) =>
+    env.DB.prepare(`DELETE FROM ${tbl} WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND disabled_at IS NOT NULL)`).bind(id));
+
+// Codes and tokens carry no FK to clients, so a deleted client id would hand them to a re-created one.
+export const clientDeleteStatements = (env: Env, id: string) => [
+  env.DB.prepare("DELETE FROM auth_codes WHERE client_id = ?1").bind(id),
+  env.DB.prepare("DELETE FROM access_tokens WHERE client_id = ?1").bind(id),
+  env.DB.prepare("DELETE FROM clients WHERE id = ?1").bind(id),
+];
 
 async function updateUser(req: Request, env: Env, m: RegExpMatchArray, role: Role) {
   const f = parseUser(await body(req), role);
@@ -138,11 +153,9 @@ async function updateUser(req: Request, env: Env, m: RegExpMatchArray, role: Rol
          disabled_at = CASE WHEN ?10 = 1 THEN COALESCE(disabled_at, ?11) END, updated_at = ?11
        WHERE id = ?1
          AND NOT EXISTS (SELECT 1 FROM users o WHERE o.id != ?1 AND lower(o.username) = lower(?2))
-         AND (NOT (is_admin = 1 AND disabled_at IS NULL AND (?8 = 0 OR ?10 = 1)) OR ${OTHER_ACTIVE_ADMIN})`,
+         AND ${keepLastAdmin("?8 = 0 OR ?10 = 1")}`,
     ).bind(id, f.username, f.email, f.first, f.last, f.display, f.verified, f.admin, f.locale, f.disabled, t),
-    // Same as the admin UI's disable: a disabled user must not keep any live credential.
-    ...["sessions", "access_tokens", "auth_codes"].map((tbl) =>
-      env.DB.prepare(`DELETE FROM ${tbl} WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND disabled_at IS NOT NULL)`).bind(id)),
+    ...disabledCleanup(env, id),
   ]);
   if (r.meta.changes === 1) return userWithGroups(env, id);
   if (!(await env.DB.prepare("SELECT 1 FROM users WHERE id = ?1").bind(id).first())) return err("User not found", 404);
@@ -153,7 +166,7 @@ async function updateUser(req: Request, env: Env, m: RegExpMatchArray, role: Rol
 async function deleteUser(_req: Request, env: Env, m: RegExpMatchArray) {
   const id = m[1];
   const r = await env.DB.prepare(
-    `DELETE FROM users WHERE id = ?1 AND NOT (is_admin = 1 AND disabled_at IS NULL AND NOT ${OTHER_ACTIVE_ADMIN})`,
+    `DELETE FROM users WHERE id = ?1 AND ${keepLastAdmin("1 = 1")}`,
   ).bind(id).run();
   // changes also counts FK-cascaded rows, so test > 0 rather than === 1.
   if (r.meta.changes > 0) return new Response(null, { status: 204 });

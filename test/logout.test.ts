@@ -35,6 +35,11 @@ const post = (q: Record<string, string>, cookie?: string, origin: string | null 
 const sessions = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<{ n: number }>())!.n;
 
 describe("end-session", () => {
+  it("an oversized POST body gets 413, not 500", async () => {
+    const r = await post({ state: "x".repeat(20 * 1024) });
+    expect(r.status).toBe(413);
+  });
+
   it("no session and valid redirect redirects with state", async () => {
     const { client } = await setup();
     const r = await get({ client_id: client.id, post_logout_redirect_uri: OUT, state: "s 1" });

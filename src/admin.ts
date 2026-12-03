@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { EMAIL, USERNAME } from "./api";
+import { clientDeleteStatements, disabledCleanup, EMAIL, keepLastAdmin, LAST_ADMIN, USERNAME } from "./api";
 import { createLoginLink } from "./links";
 import { errorPage, fmt, layout } from "./pages";
 import { requireAdmin, sameOrigin, type User } from "./session";
@@ -16,6 +16,7 @@ const OK: Record<string, string> = {
   members: "Membership updated.", renamed: "Renamed.", revoked: "API key revoked.",
 };
 const SELF = "You cannot do this to your own account.";
+const LAST_ADMIN_MSG = `You ${LAST_ADMIN}.`;
 
 const dec = (s: string) => {
   try {
@@ -70,13 +71,13 @@ function wrap(method: string, re: RegExp, h: Handler): Route {
   }];
 }
 
-type Fields = { email: string | null; first: string; last: string };
+type Fields = { email: string | null; first: string; last: string; display: string };
 function userFields(f: URLSearchParams): Fields | string {
   const g = (k: string) => (f.get(k) ?? "").trim();
-  const email = g("email"), first = g("first_name"), last = g("last_name");
-  if (first.length > 100 || last.length > 100) return "Names can have at most 100 characters.";
+  const email = g("email"), first = g("first_name"), last = g("last_name"), display = g("display_name");
+  if (first.length > 100 || last.length > 100 || display.length > 100) return "Names can have at most 100 characters.";
   if (email && (email.length > 254 || !EMAIL.test(email))) return "Invalid email address.";
-  return { email: email || null, first, last };
+  return { email: email || null, first, last, display };
 }
 
 // Returns the cleaned list, or an error message.
@@ -118,6 +119,7 @@ const userForm = (u?: User) => `${field("Username", text("username", u?.username
 ${field("Email", text("email", u?.email ?? "", 'maxlength="254" autocomplete="off"'))}
 ${field("First name", text("first_name", u?.first_name ?? "", 'maxlength="100"'))}
 ${field("Last name", text("last_name", u?.last_name ?? "", 'maxlength="100"'))}
+${field("Display name (optional, replaces first and last name in apps)", text("display_name", u?.display_name ?? "", 'maxlength="100"'))}
 <label class="check"><input type="checkbox" name="is_admin" value="1"${u?.is_admin ? " checked" : ""}> Administrator</label>`;
 
 async function usersList(c: C) {
@@ -137,16 +139,16 @@ async function userCreate(c: C) {
   const t = now();
   // One statement so the case-insensitive uniqueness check cannot race another insert.
   const r = await c.env.DB.prepare(
-    `INSERT INTO users (id, username, email, first_name, last_name, is_admin, created_at, updated_at)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(?2))`,
-  ).bind(id, username, f.email, f.first, f.last, c.form.get("is_admin") ? 1 : 0, t).run();
+    `INSERT INTO users (id, username, email, first_name, last_name, display_name, is_admin, created_at, updated_at)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?8, ?6, ?7, ?7 WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(?2))`,
+  ).bind(id, username, f.email, f.first, f.last, c.form.get("is_admin") ? 1 : 0, t, f.display).run();
   if (r.meta.changes !== 1) return bad("Username already exists.", 409);
   return done(`/admin/users/${enc(id)}`, "created");
 }
 
 async function userPage(c: C) {
   const [id] = c.m;
-  const u = await c.env.DB.prepare("SELECT id, username, email, first_name, last_name, is_admin, disabled_at FROM users WHERE id = ?1").bind(id).first<User>();
+  const u = await c.env.DB.prepare("SELECT id, username, email, first_name, last_name, display_name, is_admin, disabled_at FROM users WHERE id = ?1").bind(id).first<User>();
   if (!u) return bad("User not found", 404);
   const groups = (await c.env.DB.prepare("SELECT g.id, g.name AS label, gm.user_id IS NOT NULL AS on_ FROM groups g LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = ?1 ORDER BY g.name").bind(id)
     .all<{ id: string; label: string; on_: number }>()).results.map((g) => ({ ...g, on: !!g.on_ }));
@@ -171,28 +173,27 @@ async function userExists(c: C) {
   return c.env.DB.prepare("SELECT 1 FROM users WHERE id = ?1").bind(c.m[0]).first();
 }
 
-async function userEdit(c: C) {
+export async function userEdit(c: C) {
   const [id] = c.m;
   const f = userFields(c.form);
   if (typeof f === "string") return bad(f);
   const admin = c.form.get("is_admin") ? 1 : 0;
   if (id === c.admin.id && !admin) return bad(SELF);
-  const r = await c.env.DB.prepare("UPDATE users SET email = ?2, first_name = ?3, last_name = ?4, is_admin = ?5, updated_at = ?6 WHERE id = ?1")
-    .bind(id, f.email, f.first, f.last, admin, now()).run();
-  return r.meta.changes ? done(`/admin/users/${enc(id)}`, "saved") : bad("User not found", 404);
+  const r = await c.env.DB.prepare(`UPDATE users SET email = ?2, first_name = ?3, last_name = ?4, display_name = ?7, is_admin = ?5, updated_at = ?6 WHERE id = ?1 AND ${keepLastAdmin("?5 = 0")}`)
+    .bind(id, f.email, f.first, f.last, admin, now(), f.display).run();
+  if (r.meta.changes) return done(`/admin/users/${enc(id)}`, "saved");
+  return (await userExists(c)) ? bad(LAST_ADMIN_MSG, 409) : bad("User not found", 404);
 }
 
-async function userDisable(c: C) {
+export async function userDisable(c: C) {
   const [id] = c.m;
   if (id === c.admin.id) return bad(SELF);
   if (!(await userExists(c))) return bad("User not found", 404);
-  const q = (sql: string) => c.env.DB.prepare(sql).bind(id);
-  await c.env.DB.batch([
-    q("DELETE FROM sessions WHERE user_id = ?1"),
-    q("DELETE FROM access_tokens WHERE user_id = ?1"),
-    q("DELETE FROM auth_codes WHERE user_id = ?1"),
-    c.env.DB.prepare("UPDATE users SET disabled_at = ?2, updated_at = ?2 WHERE id = ?1").bind(id, now()),
+  const [r] = await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE users SET disabled_at = ?2, updated_at = ?2 WHERE id = ?1 AND ${keepLastAdmin("1 = 1")}`).bind(id, now()),
+    ...disabledCleanup(c.env, id),
   ]);
+  if (r.meta.changes !== 1) return bad(LAST_ADMIN_MSG, 409);
   return done(`/admin/users/${enc(id)}`, "disabled");
 }
 
@@ -201,11 +202,12 @@ async function userEnable(c: C) {
   return r.meta.changes ? done(`/admin/users/${enc(c.m[0])}`, "enabled") : bad("User not found", 404);
 }
 
-async function userDelete(c: C) {
+export async function userDelete(c: C) {
   if (c.m[0] === c.admin.id) return bad(SELF);
   if (c.form.get("confirm") !== "1") return bad("Please confirm the deletion.");
-  const r = await c.env.DB.prepare("DELETE FROM users WHERE id = ?1").bind(c.m[0]).run();
-  return r.meta.changes ? done("/admin/users", "deleted") : bad("User not found", 404);
+  const r = await c.env.DB.prepare(`DELETE FROM users WHERE id = ?1 AND ${keepLastAdmin("1 = 1")}`).bind(c.m[0]).run();
+  if (r.meta.changes) return done("/admin/users", "deleted");
+  return (await userExists(c)) ? bad(LAST_ADMIN_MSG, 409) : bad("User not found", 404);
 }
 
 async function userGroups(c: C) {
@@ -309,17 +311,16 @@ async function groupDelete(c: C) {
 
 // ---- clients ----
 
-type ClientOpts = { logout: string; pkce: boolean; isPublic: boolean };
-const clientForm = (name: string, uris: string, gs: { id: string; label: string; on: boolean }[], create = false, o: ClientOpts = { logout: "", pkce: true, isPublic: false }) =>
+type ClientOpts = { logout: string; pkce: boolean; isPublic: boolean; restricted: boolean };
+const clientForm = (name: string, uris: string, gs: { id: string; label: string; on: boolean }[], create = false, o: ClientOpts = { logout: "", pkce: true, isPublic: false, restricted: false }) =>
   `${field("Name", text("name", name, 'required maxlength="64"'))}
 ${field("Redirect URIs (one per line, https or http://localhost)", `<textarea name="redirect_uris" rows="4" required>${esc(uris)}</textarea>`)}
 ${field("Logout redirect URIs (optional)", `<textarea name="logout_redirect_uris" rows="3">${esc(o.logout)}</textarea>`)}
 <label class="check"><input type="checkbox" name="pkce_required" value="1"${o.pkce ? " checked" : ""}> Require PKCE</label>
 <label class="check"><input type="checkbox" name="is_public" value="1"${o.isPublic ? " checked" : ""}> Public client (no secret)</label>
-<div class="field">Allowed groups${gs.length ? checks("g", gs) : '<span class="muted">No groups yet.</span>'}${
-    create ? "<span>If no group is selected, every user can sign in to this application.</span>"
-      : gs.some((g) => g.on) ? "" : "<span>No group selected: every user can sign in to this application.</span>"
-  }</div>`;
+<div class="field">Allowed groups${gs.length ? checks("g", gs) : '<span class="muted">No groups yet.</span>'}
+<label class="check"><input type="checkbox" name="is_group_restricted" value="1"${o.restricted ? " checked" : ""}> Only members of the selected groups can sign in</label>
+<span>Unchecked: every user can sign in. Checked with no group selected: nobody can sign in.</span></div>`;
 
 const clientGroupRows = async (env: Env, clientId: string) =>
   (await env.DB.prepare("SELECT g.id, g.name AS label, cg.client_id IS NOT NULL AS on_ FROM groups g LEFT JOIN client_groups cg ON cg.group_id = g.id AND cg.client_id = ?1 ORDER BY g.name")
@@ -337,7 +338,7 @@ async function clientsList(c: C) {
       uris = JSON.parse(k.redirect_uris);
     } catch {}
     const base = `/admin/clients/${enc(k.id)}`;
-    return `<tr><td data-label="Client">${esc(k.name)}<br><span class="muted mono">${esc(k.id)}</span></td><td data-label="Redirect URIs" class="mono">${uris.map(esc).join("<br>")}</td><td data-label="Allowed groups">${esc(k.restricted ? (k.groups ?? "Nobody (no groups left)") : "All users")}</td>
+    return `<tr><td data-label="Client">${esc(k.name)}<br><span class="muted mono">${esc(k.id)}</span></td><td data-label="Redirect URIs" class="mono">${uris.map(esc).join("<br>")}</td><td data-label="Allowed groups">${esc(k.restricted ? (k.groups ?? "Nobody") : "All users")}</td>
 <td data-label="Actions" class="actions"><a class="btn" href="${base}/edit">Edit</a>${k.is_public ? "" : `<form class="inline" method="post" action="${base}/rotate">${confirmBox}${btn("Rotate secret")}</form>`}<form class="inline" method="post" action="${base}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`;
   }).join("");
   return page(c, "Clients", `<h1>Clients</h1>${flash(c)}
@@ -346,8 +347,8 @@ async function clientsList(c: C) {
 }
 
 async function clientEditPage(c: C) {
-  const k = await c.env.DB.prepare("SELECT name, redirect_uris, logout_redirect_uris, pkce_required, is_public FROM clients WHERE id = ?1").bind(c.m[0])
-    .first<{ name: string; redirect_uris: string; logout_redirect_uris: string; pkce_required: number; is_public: number }>();
+  const k = await c.env.DB.prepare("SELECT name, redirect_uris, logout_redirect_uris, pkce_required, is_public, is_group_restricted FROM clients WHERE id = ?1").bind(c.m[0])
+    .first<{ name: string; redirect_uris: string; logout_redirect_uris: string; pkce_required: number; is_public: number; is_group_restricted: number }>();
   if (!k) return bad("Client not found", 404);
   let uris: string[] = [];
   let logout: string[] = [];
@@ -356,7 +357,7 @@ async function clientEditPage(c: C) {
     logout = JSON.parse(k.logout_redirect_uris);
   } catch {}
   return page(c, "Edit client", `<h1>Edit ${esc(k.name)}</h1><p class="muted">Client id: <span class="mono">${esc(c.m[0])}</span></p>
-<section class="card"><form class="stack" method="post" action="/admin/clients/${enc(c.m[0])}/edit">${clientForm(k.name, uris.join("\n"), await clientGroupRows(c.env, c.m[0]), false, { logout: logout.join("\n"), pkce: k.pkce_required === 1, isPublic: k.is_public === 1 })}${btn("Save", "btn-primary")}</form></section>`);
+<section class="card"><form class="stack" method="post" action="/admin/clients/${enc(c.m[0])}/edit">${clientForm(k.name, uris.join("\n"), await clientGroupRows(c.env, c.m[0]), false, { logout: logout.join("\n"), pkce: k.pkce_required === 1, isPublic: k.is_public === 1, restricted: k.is_group_restricted === 1 })}${btn("Save", "btn-primary")}</form></section>`);
 }
 
 // Shared by create and edit: name, redirect URIs, logout URIs and flags.
@@ -368,14 +369,13 @@ function clientFields(c: C) {
   const logout = validateUris(splitLines(c.form.get("logout_redirect_uris") ?? ""), 0);
   if (typeof logout === "string") return logout;
   const isPublic = c.form.get("is_public") ? 1 : 0;
-  return { name, uris, logout, isPublic, pkce: c.form.get("pkce_required") ? 1 : 0 };
+  return { name, uris, logout, isPublic, pkce: c.form.get("pkce_required") ? 1 : 0, restricted: c.form.get("is_group_restricted") ? 1 : 0 };
 }
 
-// Restricted means "at least one group was selected" (the admin UI meaning); ids that are not real groups do not count.
+// The restriction flag is saved as ticked; it is never derived from the group list (restricted without groups admits nobody).
 const clientGroupStatements = (env: Env, id: string, groups: string[]) => [
   env.DB.prepare("DELETE FROM client_groups WHERE client_id = ?1").bind(id),
   ...[...new Set(groups)].map((g) => env.DB.prepare("INSERT INTO client_groups (client_id, group_id) SELECT ?1, id FROM groups WHERE id = ?2").bind(id, g)),
-  env.DB.prepare("UPDATE clients SET is_group_restricted = EXISTS (SELECT 1 FROM client_groups WHERE client_id = ?1) WHERE id = ?1").bind(id),
 ];
 
 async function clientEdit(c: C) {
@@ -385,8 +385,8 @@ async function clientEdit(c: C) {
   if (!(await c.env.DB.prepare("SELECT 1 FROM clients WHERE id = ?1").bind(id).first())) return bad("Client not found", 404);
   await c.env.DB.batch([
     // A client switched to public must not keep a secret.
-    c.env.DB.prepare("UPDATE clients SET name = ?2, redirect_uris = ?3, logout_redirect_uris = ?4, is_public = ?5, pkce_required = ?6, secret_hash = CASE WHEN ?5 = 1 THEN '' ELSE secret_hash END WHERE id = ?1")
-      .bind(id, f.name, JSON.stringify(f.uris), JSON.stringify(f.logout), f.isPublic, f.pkce),
+    c.env.DB.prepare("UPDATE clients SET name = ?2, redirect_uris = ?3, logout_redirect_uris = ?4, is_public = ?5, pkce_required = ?6, is_group_restricted = ?7, secret_hash = CASE WHEN ?5 = 1 THEN '' ELSE secret_hash END WHERE id = ?1")
+      .bind(id, f.name, JSON.stringify(f.uris), JSON.stringify(f.logout), f.isPublic, f.pkce, f.restricted),
     ...clientGroupStatements(c.env, id, c.form.getAll("g")),
   ]);
   return done("/admin/clients", "saved");
@@ -398,8 +398,8 @@ async function clientCreate(c: C) {
   const id = newId();
   const secret = f.isPublic ? "" : randomToken();
   await c.env.DB.batch([
-    c.env.DB.prepare("INSERT INTO clients (id, name, secret_hash, redirect_uris, logout_redirect_uris, is_public, pkce_required, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
-      .bind(id, f.name, secret ? await sha256(secret) : "", JSON.stringify(f.uris), JSON.stringify(f.logout), f.isPublic, f.pkce, now()),
+    c.env.DB.prepare("INSERT INTO clients (id, name, secret_hash, redirect_uris, logout_redirect_uris, is_public, pkce_required, is_group_restricted, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?8)")
+      .bind(id, f.name, secret ? await sha256(secret) : "", JSON.stringify(f.uris), JSON.stringify(f.logout), f.isPublic, f.pkce, now(), f.restricted),
     ...clientGroupStatements(c.env, id, c.form.getAll("g")).slice(1),
   ]);
   if (f.isPublic) {
@@ -419,7 +419,7 @@ async function clientRotate(c: C) {
 
 async function clientDelete(c: C) {
   if (c.form.get("confirm") !== "1") return bad("Please confirm the deletion.");
-  const r = await c.env.DB.prepare("DELETE FROM clients WHERE id = ?1").bind(c.m[0]).run();
+  const r = (await c.env.DB.batch(clientDeleteStatements(c.env, c.m[0])))[2];
   return r.meta.changes ? done("/admin/clients", "deleted") : bad("Client not found", 404);
 }
 

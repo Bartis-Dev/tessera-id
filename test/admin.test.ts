@@ -1,9 +1,11 @@
 import { env as rawEnv, SELF } from "cloudflare:test";
 import { beforeEach, expect, it } from "vitest";
 import type { Env } from "../src/env";
+import { userDisable, userDelete, userEdit } from "../src/admin";
 import { userAllowedForClient } from "../src/oidc";
 import { createSession } from "../src/session";
 import { now, sha256 } from "../src/util";
+import type { User } from "../src/session";
 import { addMember, seedGroup, seedUser, signedInCookie } from "./fixtures";
 
 const env = rawEnv as unknown as Env;
@@ -110,9 +112,10 @@ it("disabling a user deletes sessions, tokens and codes; enabling clears it", as
   await env.DB.batch([
     env.DB.prepare("INSERT INTO access_tokens (token_hash, user_id, client_id, scope, expires_at) VALUES ('t', ?1, 'c', 'openid', 9999999999)").bind(u),
     env.DB.prepare("INSERT INTO auth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, auth_time, expires_at) VALUES ('c', 'c', ?1, 'r', 'x', 'openid', 0, 9999999999)").bind(u),
+    env.DB.prepare("INSERT INTO login_links (token_hash, user_id, expires_at) VALUES ('l', ?1, 9999999999)").bind(u),
   ]);
   expect((await post(`/admin/users/${u}/disable`, {})).status).toBe(303);
-  for (const t of ["sessions", "access_tokens", "auth_codes"]) expect(await count(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = ?1`, u), t).toBe(0);
+  for (const t of ["sessions", "access_tokens", "auth_codes", "login_links"]) expect(await count(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = ?1`, u), t).toBe(0);
   expect((await env.DB.prepare("SELECT disabled_at FROM users WHERE id = ?1").bind(u).first<{ disabled_at: number }>())!.disabled_at).toBeGreaterThan(0);
   expect((await post(`/admin/users/${u}/link`, { ttl: "3600" })).status).toBe(400);
   await post(`/admin/users/${u}/enable`, {});
@@ -251,20 +254,23 @@ it("escapes user-provided strings", async () => {
   expect(await (await get("/admin/clients")).text()).toContain("&lt;script&gt;");
 });
 
-it("client group labels: empty means all users, hint on the forms", async () => {
+it("client group labels: All users only when not restricted, Nobody when restricted without groups", async () => {
   const g = await seedGroup("team");
   await post("/admin/clients", { name: "Open", redirect_uris: "https://a.test/cb" });
-  await post("/admin/clients", { name: "Closed", redirect_uris: "https://b.test/cb", g });
+  await post("/admin/clients", { name: "Closed", redirect_uris: "https://b.test/cb", g, is_group_restricted: "1" });
+  await post("/admin/clients", { name: "Locked", redirect_uris: "https://c.test/cb", is_group_restricted: "1" });
+  // Groups selected but not restricted: the list must not claim they apply.
+  await post("/admin/clients", { name: "Loose", redirect_uris: "https://d.test/cb", g });
   const t = await (await get("/admin/clients")).text();
-  expect(t).toContain('<td data-label="Allowed groups">All users</td>');
-  expect(t).not.toContain("denied");
-  expect(t).toContain('<td data-label="Allowed groups">team</td>');
-  const hint = "No group selected: every user can sign in to this application.";
-  expect(t).toContain("If no group is selected, every user can sign in to this application.");
-  const id = (await env.DB.prepare("SELECT id FROM clients WHERE name = 'Open'").first<{ id: string }>())!.id;
-  expect(await (await get(`/admin/clients/${id}/edit`)).text()).toContain(hint);
-  const closed = (await env.DB.prepare("SELECT id FROM clients WHERE name = 'Closed'").first<{ id: string }>())!.id;
-  expect(await (await get(`/admin/clients/${closed}/edit`)).text()).not.toContain(hint);
+  const cell = (name: string) => new RegExp(`${name}<br>[\\s\\S]*?<td data-label="Allowed groups">([^<]*)</td>`).exec(t)![1];
+  expect([cell("Open"), cell("Closed"), cell("Locked"), cell("Loose")]).toEqual(["All users", "team", "Nobody", "All users"]);
+  const id = async (n: string) => (await env.DB.prepare("SELECT id FROM clients WHERE name = ?1").bind(n).first<{ id: string }>())!.id;
+  const box = "Only members of the selected groups can sign in";
+  expect(t).toContain(box);
+  expect(t).toContain("Unchecked: every user can sign in. Checked with no group selected: nobody can sign in.");
+  const checked = (h: string) => /name="is_group_restricted" value="1" checked>/.test(h);
+  expect(checked(await (await get(`/admin/clients/${await id("Open")}/edit`)).text())).toBe(false);
+  expect(checked(await (await get(`/admin/clients/${await id("Locked")}/edit`)).text())).toBe(true);
 });
 
 it("client edit updates URIs and groups; invalid input changes nothing; secret untouched", async () => {
@@ -351,14 +357,70 @@ it("client form: public client gets no secret, rotate refused, logout URIs and f
   expect((await post("/admin/clients", { name: "Bad", redirect_uris: "https://b.test/cb", logout_redirect_uris: "http://evil.com" })).status).toBe(400);
 });
 
-it("saving groups sets is_group_restricted from the selection", async () => {
+it("is_group_restricted is saved exactly as ticked, never derived from the group selection", async () => {
   const g = await seedGroup("team");
-  await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb", g });
+  await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb", g, is_group_restricted: "1" });
   const id = (await env.DB.prepare("SELECT id FROM clients").first<{ id: string }>())!.id;
   const restricted = () => count("SELECT is_group_restricted AS n FROM clients WHERE id = ?1", id);
+  const save = (f: Record<string, string | string[]>) => post(`/admin/clients/${id}/edit`, { name: "App", redirect_uris: "https://a.test/cb", pkce_required: "1", ...f });
   expect(await restricted()).toBe(1);
-  await post(`/admin/clients/${id}/edit`, { name: "App", redirect_uris: "https://a.test/cb", pkce_required: "1" });
+  // The group is deleted: restricted without groups = nobody. Saving the form must keep it closed.
+  await env.DB.prepare("DELETE FROM groups").run();
+  await save({ is_group_restricted: "1", name: "Renamed" });
+  expect(await restricted()).toBe(1);
+  // Selecting a group without ticking the box does not restrict; ticking nothing opens the client.
+  const g2 = await seedGroup("other");
+  await save({ g: g2 });
   expect(await restricted()).toBe(0);
-  await post(`/admin/clients/${id}/edit`, { name: "App", redirect_uris: "https://a.test/cb", pkce_required: "1", g: ["bogus"] });
-  expect(await restricted()).toBe(0);
+  expect(await count("SELECT COUNT(*) AS n FROM client_groups WHERE client_id = ?1", id)).toBe(1);
+  await save({ g: g2, is_group_restricted: "1" });
+  expect(await restricted()).toBe(1);
+});
+
+it("deleting a client also deletes its codes and access tokens", async () => {
+  const u = await seedUser({ username: "bob" });
+  await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb" });
+  const id = (await env.DB.prepare("SELECT id FROM clients").first<{ id: string }>())!.id;
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO access_tokens (token_hash, user_id, client_id, scope, expires_at) VALUES ('t1', ?1, ?2, 'openid', 9999999999), ('t2', ?1, 'other', 'openid', 9999999999)").bind(u, id),
+    env.DB.prepare("INSERT INTO auth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, auth_time, expires_at) VALUES ('c1', ?2, ?1, 'r', '', 'openid', 0, 9999999999), ('c2', 'other', ?1, 'r', '', 'openid', 0, 9999999999)").bind(u, id),
+  ]);
+  expect((await post(`/admin/clients/${id}/delete`, { confirm: "1" })).status).toBe(303);
+  expect(await count("SELECT COUNT(*) AS n FROM access_tokens WHERE client_id = ?1", id)).toBe(0);
+  expect(await count("SELECT COUNT(*) AS n FROM auth_codes WHERE client_id = ?1", id)).toBe(0);
+  expect(await count("SELECT COUNT(*) AS n FROM access_tokens")).toBe(1);
+  expect(await count("SELECT COUNT(*) AS n FROM auth_codes")).toBe(1);
+});
+
+// A stale admin (demoted or disabled between requireAdmin and the statement) is simulated by calling the handlers directly.
+it("UI demote, disable and delete keep the last active admin", async () => {
+  const stale = { id: "stale-admin" } as User;
+  const call = (h: typeof userEdit, id: string, form: Record<string, string>) =>
+    h({ req: new Request(O), env, admin: stale, form: new URLSearchParams(form), q: new URLSearchParams(), m: [id] });
+  const msg = "You cannot remove the last active admin.";
+  for (const [name, h, form] of [["demote", userEdit, { first_name: "x" }], ["disable", userDisable, {}], ["delete", userDelete, { confirm: "1" }]] as const) {
+    const r = await call(h, admin, form);
+    expect(r.status, name).toBe(409);
+    expect(await r.text(), name).toContain(msg);
+  }
+  expect(await env.DB.prepare("SELECT is_admin, disabled_at FROM users WHERE id = ?1").bind(admin).first()).toEqual({ is_admin: 1, disabled_at: null });
+  // With a second active admin the same actions succeed.
+  const b = await seedUser({ username: "b", is_admin: true });
+  expect((await call(userEdit, admin, { first_name: "x" })).status).toBe(303);
+  expect((await call(userDisable, admin, {})).status).toBe(303);
+  expect((await call(userDelete, b, { confirm: "1" })).status).toBe(409);
+});
+
+it("users get a display name (0..100 chars) from the UI form", async () => {
+  expect((await post("/admin/users", { username: "dn", display_name: "x".repeat(101) })).status).toBe(400);
+  const r = await post("/admin/users", { username: "dn", display_name: "  Dee  " });
+  expect(r.status).toBe(303);
+  const id = r.headers.get("location")!.split("/")[3].split("?")[0];
+  const dn = async () => (await env.DB.prepare("SELECT display_name AS d FROM users WHERE id = ?1").bind(id).first<{ d: string }>())!.d;
+  expect(await dn()).toBe("Dee");
+  expect(await (await get(`/admin/users/${id}`)).text()).toContain('name="display_name" value="Dee"');
+  await post(`/admin/users/${id}/edit`, { display_name: "Dee D" });
+  expect(await dn()).toBe("Dee D");
+  await post(`/admin/users/${id}/edit`, { display_name: "" });
+  expect(await dn()).toBe("");
 });

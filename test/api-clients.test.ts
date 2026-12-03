@@ -61,7 +61,7 @@ it("create with custom id, 409 on duplicate, 400 on bad id", async () => {
   expect(c.id).toBe("my-app_1.x~");
   const dup = await call("POST", "/oidc/clients", nc({ id: "my-app_1.x~" }));
   expect(dup.status).toBe(409);
-  for (const id of ["bad id", "a/b", "", "x".repeat(129), 5]) expect((await call("POST", "/oidc/clients", nc({ id }))).status, String(id)).toBe(400);
+  for (const id of ["bad id", "a/b", "", "x".repeat(129), 5, ".", "..", "..."]) expect((await call("POST", "/oidc/clients", nc({ id }))).status, String(id)).toBe(400);
 });
 
 it("validation: callbacks, logout, launch url, name, booleans, unsupported flags", async () => {
@@ -183,6 +183,20 @@ it("delete removes client and its group links", async () => {
   expect((await call("DELETE", `/oidc/clients/${c.id}`)).status).toBe(404);
   expect((await call("GET", `/oidc/clients/${c.id}`)).status).toBe(404);
   expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM client_groups").first<any>()).n).toBe(0);
+});
+
+it("delete also removes the client's codes and access tokens", async () => {
+  const c = await mk();
+  const u = await seedUser({ username: "dl" });
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO access_tokens (token_hash, user_id, client_id, scope, expires_at) VALUES ('t1', ?1, ?2, 'openid', 9999999999), ('t2', ?1, 'other', 'openid', 9999999999)").bind(u, c.id),
+    env.DB.prepare("INSERT INTO auth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, auth_time, expires_at) VALUES ('c1', ?2, ?1, 'r', '', 'openid', 0, 9999999999), ('c2', 'other', ?1, 'r', '', 'openid', 0, 9999999999)").bind(u, c.id),
+  ]);
+  expect((await call("DELETE", `/oidc/clients/${c.id}`)).status).toBe(204);
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM access_tokens WHERE client_id = ?1").bind(c.id).first<any>()).n).toBe(0);
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM auth_codes WHERE client_id = ?1").bind(c.id).first<any>()).n).toBe(0);
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM access_tokens").first<any>()).n).toBe(1);
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM auth_codes").first<any>()).n).toBe(1);
 });
 
 it("end to end: no secret cannot authenticate, a set secret works at /token", async () => {

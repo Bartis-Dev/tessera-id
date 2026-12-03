@@ -37,8 +37,8 @@ function confirmPage(p: URLSearchParams): Response {
 
 async function endSession(req: Request, env: Env): Promise<Response> {
   const post = req.method === "POST";
-  const p = post ? await readForm(req) : new URL(req.url).searchParams;
   try {
+    const p = post ? await readForm(req) : new URL(req.url).searchParams;
     for (const k of [...PARAMS, "confirm"]) {
       const all = p.getAll(k);
       if (all.length > 1 || (all[0] ?? "").length > (MAX[k] ?? 2048)) throw new Bad();
@@ -67,6 +67,7 @@ async function endSession(req: Request, env: Env): Promise<Response> {
     return noStore(res);
   } catch (e) {
     if (e instanceof Bad) return errorPage("Invalid sign-out request.", 400);
+    if (e instanceof Response) return e;
     throw e;
   }
 }

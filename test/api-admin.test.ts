@@ -174,3 +174,20 @@ it("admin key sets members of any group and gets 200 with the group DTO; scoped 
   const f = await seedGroup("filer2");
   expect((await call("PUT", `/user-groups/${f}/users`, { userIds: [] }, scoped)).status).toBe(204);
 });
+
+it("disabling via PUT also deletes login links", async () => {
+  const u = await mk({ username: "ll" });
+  await env.DB.prepare("INSERT INTO login_links (token_hash, user_id, expires_at) VALUES ('l', ?1, 9999999999)").bind(u.id).run();
+  await call("PUT", `/users/${u.id}`, nu({ username: "ll", disabled: true }));
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM login_links").first<any>()).n).toBe(0);
+});
+
+it("users created by a scoped key are not email-verified; admin keys default to verified", async () => {
+  const ev = async (name: string) => (await env.DB.prepare("SELECT email_verified AS v FROM users WHERE username = ?1").bind(name).first<{ v: number }>())!.v;
+  expect((await call("POST", "/users", { username: "sc", firstName: "S", email: "s@x.de", emailVerified: true }, scoped)).status).toBe(201);
+  expect(await ev("sc")).toBe(0);
+  await call("POST", "/users", { username: "ad", email: "a@x.de" });
+  expect(await ev("ad")).toBe(1);
+  await call("POST", "/users", { username: "ad2", email: "a2@x.de", emailVerified: false });
+  expect(await ev("ad2")).toBe(0);
+});
