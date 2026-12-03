@@ -47,8 +47,8 @@ Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_I
 
 API keys have a role, chosen when the key is created in the admin UI:
 
-- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account or reach LabExtend's groups; the rule is re-checked when the link is used, and revoking the key invalidates its links). Every other API route answers 403.
-- `admin` (Terraform): the full admin API, equivalent to an admin account (it can create admins and sign-in links for anyone). Treat it like the owner's passkey: keep it in the password manager or the Terraform backend's secret store only.
+- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account or reach LabExtend's groups; the rule is re-checked when the link is used, and revoking the key invalidates its links; users it creates always have `email_verified: false`). Every other API route answers 403.
+- `admin` (Terraform): the full admin API, equivalent to an admin account (it can create admins and sign-in links for anyone). Treat it like the owner's passkey: keep it in the password manager or the Terraform backend's secret store only. Login links it mints are bound to the key and stop working when the key is revoked; the user page in the admin UI shows the number of open sign-in links and can revoke them.
 
 Not implemented on purpose: `/api/version/current` (so the provider uses the legacy single-secret endpoint), custom claims, logos, application configuration, SCIM, LDAP. `requiresReauthentication`, PAR and federated client credentials are rejected with 400.
 

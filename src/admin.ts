@@ -13,7 +13,7 @@ export const GROUP = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const TTLS: [number, string][] = [[3600, "1 hour"], [86400, "24 hours"], [604800, "7 days"]];
 const OK: Record<string, string> = {
   created: "Created.", saved: "Saved.", deleted: "Deleted.", enabled: "User enabled.", disabled: "User disabled and signed out everywhere.",
-  members: "Membership updated.", renamed: "Renamed.", revoked: "API key revoked.",
+  members: "Membership updated.", renamed: "Renamed.", revoked: "API key revoked.", linksrevoked: "Sign-in links revoked.",
 };
 const SELF = "You cannot do this to your own account.";
 const LAST_ADMIN_MSG = `You ${LAST_ADMIN}.`;
@@ -158,11 +158,14 @@ async function userPage(c: C) {
   const credRows = creds.map((k) => `<tr><td data-label="Name">${esc(k.name)}</td><td data-label="Added" class="mono">${fmt(k.created_at)}</td><td data-label="Last used" class="mono">${fmt(k.last_used_at)}</td><td data-label="Actions"><form class="inline" method="post" action="${base}/passkeys/${enc(k.id)}/delete">${confirmBox}${btn("Delete", "btn-danger")}</form></td></tr>`).join("");
   const ttl = TTLS.map(([s, l]) => `<option value="${s}">${l}</option>`).join("");
   const disabled = u.disabled_at !== null;
+  const nLinks = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM login_links WHERE user_id = ?1 AND expires_at > ?2").bind(id, now()).first<{ n: number }>())!.n;
   return page(c, u.username, `<h1>${esc(u.username)}${disabled ? ' <span class="muted">(disabled)</span>' : ""}</h1>${flash(c)}
 <section class="card"><h2>Details</h2><form class="stack" method="post" action="${base}/edit">${userForm(u)}${btn("Save", "btn-primary")}</form></section>
 <section class="card"><h2>Groups</h2><form class="stack" method="post" action="${base}/groups">${groups.length ? checks("g", groups) : '<p class="muted">No groups yet.</p>'}${btn("Save groups")}</form></section>
 <section class="card"><h2>Login link</h2><p class="muted">One-time link that signs the user in so they can add a passkey.</p>
-${disabled ? '<p class="muted">Enable the user first.</p>' : `<form class="stack" method="post" action="${base}/link">${field("Valid for", `<select name="ttl">${ttl}</select>`)}${btn("Create login link")}</form>`}</section>
+${disabled ? '<p class="muted">Enable the user first.</p>' : `<form class="stack" method="post" action="${base}/link">${field("Valid for", `<select name="ttl">${ttl}</select>`)}${btn("Create login link")}</form>`}
+<p class="muted">${nLinks} unexpired sign-in link${nLinks === 1 ? "" : "s"}.</p>
+${nLinks ? `<form class="inline" method="post" action="${base}/revoke-links">${confirmBox}${btn("Revoke sign-in links", "btn-danger")}</form>` : ""}</section>
 <section class="card"><h2>Passkeys</h2><div class="table-wrap"><table><thead><tr><th>Name</th><th>Added</th><th>Last used</th><th>Actions</th></tr></thead><tbody>${credRows || '<tr><td colspan="4" class="muted">No passkeys.</td></tr>'}</tbody></table></div></section>
 <section class="card danger-zone"><h2>Danger zone</h2>
 <form class="inline" method="post" action="${base}/${disabled ? "enable" : "disable"}">${btn(disabled ? "Enable user" : "Disable user", disabled ? "" : "btn-danger")}</form>
@@ -230,6 +233,13 @@ async function userLink(c: C) {
   if (u.disabled_at !== null) return bad("The user is disabled.");
   const token = await createLoginLink(c.env, id, ttl);
   return secretPage(c, "Login link", "Link", `${c.env.ISSUER}/lc/${token}`, `/admin/users/${enc(id)}`);
+}
+
+async function userRevokeLinks(c: C) {
+  const [id] = c.m;
+  if (c.form.get("confirm") !== "1") return bad("Please confirm the revocation.");
+  await c.env.DB.prepare("DELETE FROM login_links WHERE user_id = ?1").bind(id).run();
+  return done(`/admin/users/${enc(id)}`, "linksrevoked");
 }
 
 async function passkeyDelete(c: C) {
@@ -467,6 +477,7 @@ export const adminRoutes: Route[] = [
   wrap("POST", new RegExp(`^/admin/users/${S}/delete$`), userDelete),
   wrap("POST", new RegExp(`^/admin/users/${S}/groups$`), userGroups),
   wrap("POST", new RegExp(`^/admin/users/${S}/link$`), userLink),
+  wrap("POST", new RegExp(`^/admin/users/${S}/revoke-links$`), userRevokeLinks),
   wrap("POST", new RegExp(`^/admin/users/${S}/passkeys/${S}/delete$`), passkeyDelete),
   wrap("GET", /^\/admin\/groups$/, groupsList),
   wrap("POST", /^\/admin\/groups$/, groupCreate),

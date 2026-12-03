@@ -118,7 +118,6 @@ function describe_scoped() {
   const burned = async (token: string) => !(await env.DB.prepare("SELECT 1 FROM login_links WHERE token_hash = ?1").bind(await sha256(token)).first());
   const cases: [string, (c: { keyHash: string; uid: string }) => Promise<unknown>][] = [
     ["key revoked", (c) => env.DB.prepare("DELETE FROM api_keys WHERE key_hash = ?1").bind(c.keyHash).run()],
-    ["key promoted to admin role", (c) => env.DB.prepare("UPDATE api_keys SET role = 'admin' WHERE key_hash = ?1").bind(c.keyHash).run()],
     ["user registered a passkey", (c) => env.DB.prepare("INSERT INTO credentials (id, user_id, public_key, name, created_at) VALUES ('c1', ?1, x'00', 'p', 1)").bind(c.uid).run()],
     ["user became admin", (c) => env.DB.prepare("UPDATE users SET is_admin = 1 WHERE id = ?1").bind(c.uid).run()],
     ["user joined a group outside API_GROUPS", async (c) => {
@@ -141,6 +140,20 @@ function describe_scoped() {
       expect(await burned(c.token)).toBe(true);
     });
   }
+
+  it("admin-key link is refused and burned once its key is revoked", async () => {
+    const keyHash = await sha256("adm-" + Math.random());
+    await env.DB.prepare("INSERT INTO api_keys (key_hash, name, created_at, role) VALUES (?1, 'a', 1, 'admin')").bind(keyHash).run();
+    const uid = await seedUser({ username: "own", is_admin: true });
+    const live = await createLoginLink(env, uid, 600, keyHash);
+    expect((await get(`/lc/${live}`)).status).toBe(200);
+    await env.DB.prepare("DELETE FROM api_keys WHERE key_hash = ?1").bind(keyHash).run();
+    const g = await get(`/lc/${live}`);
+    expect(g.status).toBe(400);
+    expect(await g.text()).toContain(INVALID);
+    expect((await post(`/lc/${live}`)).status).toBe(400);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?1").bind(uid).first()).toEqual({ n: 0 });
+  });
 
   it("scoped-key link works for a new user in no group or in an API_GROUPS group", async () => {
     const c = await setup();

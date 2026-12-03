@@ -201,9 +201,9 @@ export async function userinfoRoute(req: Request, env: Env): Promise<Response> {
     json({ error: "invalid_token" }, 401, { "www-authenticate": 'Bearer error="invalid_token"', "cache-control": "no-store" });
   const m = /^bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "");
   if (!m) return unauthorized();
-  const t = await env.DB.prepare("SELECT user_id, scope FROM access_tokens WHERE token_hash = ?1 AND expires_at > ?2")
-    .bind(await sha256(m[1]), now()).first<{ user_id: string; scope: string }>();
+  const t = await env.DB.prepare("SELECT t.user_id, t.scope, t.client_id FROM access_tokens t JOIN clients c ON c.id = t.client_id WHERE t.token_hash = ?1 AND t.expires_at > ?2")
+    .bind(await sha256(m[1]), now()).first<{ user_id: string; scope: string; client_id: string }>();
   const user = t && (await activeUser(env, t.user_id));
-  if (!t || !user) return unauthorized();
+  if (!t || !user || !(await userAllowedForClient(env, t.client_id, user.id))) return unauthorized();
   return json(buildClaims(user, await groupNames(env, user.id), t.scope), 200, { "cache-control": "no-store" });
 }

@@ -1,6 +1,7 @@
 import { env as rawEnv, SELF } from "cloudflare:test";
 import { beforeEach, expect, it } from "vitest";
 import type { Env } from "../src/env";
+import { sha256 } from "../src/util";
 import { addMember, seedApiKey, seedGroup, seedUser, signedInCookie } from "./fixtures";
 
 const env = rawEnv as unknown as Env;
@@ -66,7 +67,7 @@ it("admin key creates, reads, updates and deletes users", async () => {
 
 it("admin user input: terraform-style minimal body, validation, duplicates", async () => {
   expect((await call("POST", "/users", { username: "tf", email: "", emailVerified: true, isAdmin: false, disabled: false })).status).toBe(201);
-  for (const bad of [{ locale: "x" }, { locale: 5 }, { displayName: "x".repeat(101) }, { emailVerified: "y" }, { disabled: 1 }, { username: "a b" }])
+  for (const bad of [{ locale: "x" }, { locale: Array(5).fill("aaaaaaa").join("-") }, { locale: 5 }, { displayName: "x".repeat(101) }, { emailVerified: "y" }, { disabled: 1 }, { username: "a b" }])
     expect((await call("POST", "/users", nu(bad))).status, JSON.stringify(bad)).toBe(400);
   const a = await mk({ username: "Ann" });
   expect((await call("POST", "/users", nu({ username: "ann" }))).status).toBe(409);
@@ -119,6 +120,15 @@ it("one-time token accepts seconds and durations, admin key skips scoped limits"
   await env.DB.prepare("UPDATE users SET disabled_at = 1 WHERE id = ?1").bind(u).run();
   expect((await call("POST", `/users/${u}/one-time-access-token`, { ttl: 60 })).status).toBe(400);
   expect((await call("POST", "/users/ghost/one-time-access-token", { ttl: 60 })).status).toBe(404);
+});
+
+it("links minted by an admin key record that key and die with it", async () => {
+  const u = await seedUser({ username: "own", is_admin: true });
+  const { token } = (await (await call("POST", `/users/${u}/one-time-access-token`, { ttl: 600 })).json()) as any;
+  const row = await env.DB.prepare("SELECT api_key_hash FROM login_links").first<any>();
+  expect(row.api_key_hash).toBe(await sha256(admin));
+  await env.DB.prepare("DELETE FROM api_keys").run();
+  expect((await SELF.fetch(`${O}/lc/${token}`)).status).toBe(400);
 });
 
 it("user-groups replace memberships", async () => {

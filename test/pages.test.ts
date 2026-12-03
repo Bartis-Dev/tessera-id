@@ -65,7 +65,7 @@ it("sign-in shows the requesting application and what it receives", async () => 
   expect(t).toContain("<dd>lab.example.test</dd>");
   for (const tag of ["identity", "name", "email", "groups"]) expect(t).toContain(`<span class="tag">${tag}</span>`);
   expect(t).not.toContain(">bogus<");
-  expect(t).toContain("PKCE S256");
+  expect(t).not.toContain("PKCE");
   expect(t).toContain("Show your half.");
   expect(t).toMatch(/<body>\s*<!--\s*THESIS:/);
   expect(t).not.toMatch(/ style=|<script>/);

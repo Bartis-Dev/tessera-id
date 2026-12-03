@@ -2,6 +2,7 @@ import { env as rawEnv, SELF } from "cloudflare:test";
 import { beforeEach, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { userDisable, userDelete, userEdit } from "../src/admin";
+import { createLoginLink } from "../src/links";
 import { userAllowedForClient } from "../src/oidc";
 import { createSession } from "../src/session";
 import { now, sha256 } from "../src/util";
@@ -229,6 +230,21 @@ it("api keys: shown once, only hash stored, revoke deletes", async () => {
   expect((await post(`/admin/api-keys/${row!.key_hash}/delete`, {})).status).toBe(400);
   await post(`/admin/api-keys/${row!.key_hash}/delete`, { confirm: "1" });
   expect(await count("SELECT COUNT(*) AS n FROM api_keys")).toBe(0);
+});
+
+it("user page counts unexpired sign-in links and revokes them", async () => {
+  const u = await seedUser({ username: "bob" });
+  const o = await seedUser({ username: "other" });
+  await createLoginLink(env, u, 600);
+  await createLoginLink(env, u, 600, await sha256("k"));
+  await createLoginLink(env, o, 600);
+  await env.DB.prepare("INSERT INTO login_links (token_hash, user_id, expires_at) VALUES ('old', ?1, 1)").bind(u).run();
+  expect(await (await get(`/admin/users/${u}`)).text()).toContain("2 unexpired sign-in links");
+  expect((await post(`/admin/users/${u}/revoke-links`, {})).status).toBe(400);
+  expect(await count("SELECT COUNT(*) AS n FROM login_links WHERE user_id = ?1", u)).toBe(3);
+  expect((await post(`/admin/users/${u}/revoke-links`, { confirm: "1" })).status).toBe(303);
+  expect(await count("SELECT COUNT(*) AS n FROM login_links WHERE user_id = ?1", u)).toBe(0);
+  expect(await count("SELECT COUNT(*) AS n FROM login_links WHERE user_id = ?1", o)).toBe(1);
 });
 
 it("deletes a user's passkey from the user page", async () => {

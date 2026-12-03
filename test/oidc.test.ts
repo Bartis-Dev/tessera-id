@@ -362,6 +362,23 @@ describe("userinfo", () => {
   });
 });
 
+describe("userinfo access re-check", () => {
+  it("401 once the user loses access to a restricted client or the client is gone", async () => {
+    const { client, cookie, userId, g } = await setup({ clientGroups: true });
+    const body = await (await token(client, codeOf(await authorize(client, cookie)))).json<any>();
+    const ui = () => SELF.fetch(`${I}/userinfo`, { headers: { authorization: `Bearer ${body.access_token}` } });
+    expect((await ui()).status).toBe(200);
+    await env.DB.prepare("DELETE FROM group_members WHERE user_id = ?1 AND group_id = ?2").bind(userId, g).run();
+    const r = await ui();
+    expect(r.status).toBe(401);
+    expect(r.headers.get("www-authenticate")).toContain("invalid_token");
+    await addMember(g, userId);
+    expect((await ui()).status).toBe(200);
+    await env.DB.prepare("DELETE FROM clients WHERE id = ?1").bind(client.id).run();
+    expect((await ui()).status).toBe(401);
+  });
+});
+
 describe("claims", () => {
   it("uses display_name and the stored email_verified flag", async () => {
     const userId = await seedUser({ username: "dn", email: "d@x.test", first_name: "Dee", last_name: "N" });

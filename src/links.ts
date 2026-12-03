@@ -19,9 +19,9 @@ export async function scopedLinkBlock(env: Env, userId: string): Promise<"admin"
 }
 
 async function linkAllowed(env: Env, userId: string, apiKeyHash: string | null): Promise<boolean> {
-  if (apiKeyHash === null) return true;
-  const key = await env.DB.prepare("SELECT 1 FROM api_keys WHERE key_hash = ?1 AND role = 'scoped'").bind(apiKeyHash).first();
-  return !!key && (await scopedLinkBlock(env, userId)) === null;
+  if (apiKeyHash === null) return true; // admin-UI link
+  const key = await env.DB.prepare("SELECT role FROM api_keys WHERE key_hash = ?1").bind(apiKeyHash).first<{ role: string }>();
+  return !!key && (key.role !== "scoped" || (await scopedLinkBlock(env, userId)) === null);
 }
 
 export async function createLoginLink(env: Env, userId: string, ttlSeconds: number, apiKeyHash: string | null = null): Promise<string> {

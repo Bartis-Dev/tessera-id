@@ -92,7 +92,7 @@ function parseUser(b: Record<string, unknown>, role: Role): Fields | Response {
   if (displayName != null && (typeof displayName !== "string" || displayName.length > 100)) return err("displayName must be at most 100 characters", 400);
   for (const [k, v] of [["emailVerified", emailVerified], ["isAdmin", adm], ["disabled", disabled]] as const)
     if (v !== undefined && typeof v !== "boolean") return err(`${k} must be a boolean`, 400);
-  if (locale != null && (typeof locale !== "string" || !LOCALE.test(locale))) return err("Invalid locale", 400);
+  if (locale != null && (typeof locale !== "string" || locale.length > 35 || !LOCALE.test(locale))) return err("Invalid locale", 400);
   if (adm && !admin) return err("API keys cannot create admins", 400);
   return {
     username, email: noEmail ? null : (email as string), first: (firstName as string | undefined) ?? "", last: (lastName as string | null | undefined) ?? "",
@@ -285,7 +285,7 @@ async function accessToken(req: Request, env: Env, m: RegExpMatchArray, role: Ro
     if (block === "admin") return err("cannot create links for admin users", 403);
     if (block) return err("links only for new users of API-managed groups", 403);
   }
-  return json({ token: await createLoginLink(env, m[1], ttl, isAdmin(role) ? null : await sha256(req.headers.get("x-api-key")!)) }, 201);
+  return json({ token: await createLoginLink(env, m[1], ttl, await sha256(req.headers.get("x-api-key")!)) }, 201);
 }
 
 // Third element: minimum role. Scoped keys get 403 on admin rows.

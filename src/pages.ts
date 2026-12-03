@@ -96,7 +96,7 @@ async function signin(req: Request, env: Env): Promise<Response> {
   const rows = app
     ? `<dl class="data"><dt>Application</dt><dd>${esc(app.name)}</dd>${app.host ? `<dt>Returns to</dt><dd>${esc(app.host)}</dd>` : ""}${
         app.shares.length ? `<dt>Shares</dt><dd>${app.shares.map((t) => `<span class="tag">${t}</span>`).join("")}</dd>` : ""
-      }<dt>Protection</dt><dd>PKCE S256 \u00b7 single-use code</dd></dl>`
+      }</dl>`
     : "";
   return noStore(html(
     layout(
