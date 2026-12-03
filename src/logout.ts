@@ -63,7 +63,8 @@ async function endSession(req: Request, env: Env): Promise<Response> {
       if (!proven && !(post && p.get("confirm") === "1" && sameOrigin(req, env))) return confirmPage(p);
     }
     const res = dest ? redirect(dest.toString(), post ? 303 : 302) : signedOut();
-    res.headers.set("set-cookie", await destroySession(env, req));
+    // Without a session there is nothing to sign out; a cross-site POST must not get to clear the cookie.
+    if (session) res.headers.set("set-cookie", await destroySession(env, req));
     return noStore(res);
   } catch (e) {
     if (e instanceof Bad) return errorPage("Invalid sign-out request.", 400);

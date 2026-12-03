@@ -90,6 +90,15 @@ describe("end-session", () => {
     expect(await sessions()).toBe(1);
   });
 
+  it("cross-site POST without a session cookie does not clear the cookie", async () => {
+    const { client } = await setup();
+    for (const q of [{}, { client_id: client.id, post_logout_redirect_uri: OUT }] as Record<string, string>[]) {
+      const r = await post(q, undefined, "https://evil.test");
+      expect(r.headers.get("set-cookie")).toBeNull();
+    }
+    expect(await sessions()).toBe(1);
+  });
+
   it("unregistered redirect is 400 and never redirects", async () => {
     const { client, cookie } = await setup();
     const cases: Record<string, string>[] = [
