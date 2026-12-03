@@ -1,13 +1,14 @@
 import { GROUP } from "./admin";
 import type { Env } from "./env";
 import { createLoginLink, MAX_LINK_TTL } from "./links";
+import { clientRoutes } from "./api-clients";
 import { json, newId, now, readJson, sha256 } from "./util";
 
-type Role = "scoped" | "admin";
-type Handler = (req: Request, env: Env, m: RegExpMatchArray, role: Role) => Promise<Response>;
+export type Role = "scoped" | "admin";
+export type Handler = (req: Request, env: Env, m: RegExpMatchArray, role: Role) => Promise<Response>;
 
 const apiGroups = (env: Env) => new Set(env.API_GROUPS.split(",").map((g) => g.trim()).filter(Boolean));
-const err = (message: string, status: number) => json({ error: message }, status);
+export const err = (message: string, status: number) => json({ error: message }, status);
 export const USERNAME = /^[A-Za-z0-9_.@-]{1,64}$/;
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -18,24 +19,24 @@ type UserRow = {
 const USER_COLS = "id, username, email, first_name, last_name, display_name, email_verified, is_admin, disabled_at, locale";
 // Scoped keys keep seeing exactly the old shape (filer2).
 const legacyDto = (u: UserRow) => ({ id: u.id, username: u.username, email: u.email, firstName: u.first_name, lastName: u.last_name === "" ? null : u.last_name });
-type GroupRow = { id: string; name: string; friendly_name: string; created_at: number; n: number };
-const groupDto = (g: GroupRow) => ({
+export type GroupRow = { id: string; name: string; friendly_name: string; created_at: number; n: number };
+export const groupDto = (g: GroupRow) => ({
   id: g.id, name: g.name, friendlyName: g.friendly_name, createdAt: new Date(g.created_at * 1000).toISOString(), userCount: g.n, customClaims: [], ldapId: null,
 });
 const userDto = (u: UserRow, groups?: GroupRow[]) => ({
   ...legacyDto(u), displayName: u.display_name, emailVerified: u.email_verified === 1, isAdmin: u.is_admin === 1, disabled: u.disabled_at !== null,
   locale: u.locale, ...(groups ? { userGroups: groups.map(groupDto) } : {}), customClaims: [], ldapId: null,
 });
-const GROUP_COLS = "g.id, g.name, g.friendly_name, g.created_at, (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS n";
+export const GROUP_COLS = "g.id, g.name, g.friendly_name, g.created_at, (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS n";
 const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 
-async function body(req: Request): Promise<Record<string, unknown>> {
+export async function body(req: Request): Promise<Record<string, unknown>> {
   const b = await readJson(req, 64 * 1024);
   if (typeof b !== "object" || b === null || Array.isArray(b)) throw err("Body must be a JSON object", 400);
   return b as Record<string, unknown>;
 }
 
-function paging(req: Request): { page: number; limit: number } | Response {
+export function paging(req: Request): { page: number; limit: number } | Response {
   const q = new URL(req.url).searchParams;
   const read = (k: string, def: number, max: number) => {
     const raw = q.get(k);
@@ -49,7 +50,7 @@ function paging(req: Request): { page: number; limit: number } | Response {
   return { page, limit };
 }
 
-const pagination = (total: number, page: number, limit: number) => ({
+export const pagination = (total: number, page: number, limit: number) => ({
   totalPages: Math.ceil(total / limit), currentPage: page, itemsPerPage: limit, totalItems: total,
 });
 
@@ -160,7 +161,7 @@ async function deleteUser(_req: Request, env: Env, m: RegExpMatchArray) {
 }
 
 // D1 allows at most 100 bound parameters per statement, so ids are looked up in chunks.
-async function allExist(env: Env, table: "users" | "groups", ids: string[]): Promise<boolean> {
+export async function allExist(env: Env, table: "users" | "groups", ids: string[]): Promise<boolean> {
   const checks = [];
   for (let i = 0; i < ids.length; i += 90) {
     const chunk = ids.slice(i, i + 90);
@@ -171,7 +172,7 @@ async function allExist(env: Env, table: "users" | "groups", ids: string[]): Pro
   return n === ids.length;
 }
 
-const idList = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === "string") ? [...new Set(v as string[])] : null);
+export const idList = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === "string") ? [...new Set(v as string[])] : null);
 
 async function setUserGroups(req: Request, env: Env, m: RegExpMatchArray) {
   const ids = idList((await body(req)).userGroupIds);
@@ -295,6 +296,7 @@ const table: [string, RegExp, Handler, Role][] = [
   ["DELETE", /^\/api\/user-groups\/([^/]+)$/, deleteGroup, "admin"],
   ["PUT", /^\/api\/user-groups\/([^/]+)\/users$/, setMembers, "scoped"],
   ["POST", /^\/api\/users\/([^/]+)\/one-time-access-token$/, accessToken, "scoped"],
+  ...clientRoutes,
 ];
 
 async function authenticate(req: Request, env: Env): Promise<Response | Role> {
