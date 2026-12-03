@@ -111,7 +111,7 @@ function describe_scoped() {
   const setup = async () => {
     const keyHash = await sha256("k-" + Math.random());
     await env.DB.prepare("INSERT INTO api_keys (key_hash, name, created_at, role) VALUES (?1, 'k', 1, 'scoped')").bind(keyHash).run();
-    const uid = await seedUser({ username: "inv" });
+    const uid = await seedUser({ username: "inv", scoped: true });
     const token = await createLoginLink(env, uid, 600, keyHash);
     return { keyHash, uid, token };
   };
@@ -119,6 +119,7 @@ function describe_scoped() {
   const cases: [string, (c: { keyHash: string; uid: string }) => Promise<unknown>][] = [
     ["key revoked", (c) => env.DB.prepare("DELETE FROM api_keys WHERE key_hash = ?1").bind(c.keyHash).run()],
     ["user registered a passkey", (c) => env.DB.prepare("INSERT INTO credentials (id, user_id, public_key, name, created_at) VALUES ('c1', ?1, x'00', 'p', 1)").bind(c.uid).run()],
+    ["user is no longer flagged as created by a scoped key", (c) => env.DB.prepare("UPDATE users SET created_by_scoped_key = 0 WHERE id = ?1").bind(c.uid).run()],
     ["user became admin", (c) => env.DB.prepare("UPDATE users SET is_admin = 1 WHERE id = ?1").bind(c.uid).run()],
     ["user joined a group outside API_GROUPS", async (c) => {
       const g = await seedGroup("labextend");

@@ -108,10 +108,10 @@ async function createUser(req: Request, env: Env, _m: RegExpMatchArray, role: Ro
   const t = now();
   // One statement so the case-insensitive uniqueness check cannot race another insert.
   const r = await env.DB.prepare(
-    `INSERT INTO users (id, username, email, first_name, last_name, display_name, email_verified, is_admin, locale, disabled_at, created_at, updated_at)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, CASE WHEN ?10 = 1 THEN ?11 END, ?11, ?11
+    `INSERT INTO users (id, username, email, first_name, last_name, display_name, email_verified, is_admin, locale, disabled_at, created_at, updated_at, created_by_scoped_key)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, CASE WHEN ?10 = 1 THEN ?11 END, ?11, ?11, ?12
      WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(?2))`,
-  ).bind(id, f.username, f.email, f.first, f.last, f.display, f.verified, f.admin, f.locale, f.disabled, t).run();
+  ).bind(id, f.username, f.email, f.first, f.last, f.display, f.verified, f.admin, f.locale, f.disabled, t, isAdmin(role) ? 0 : 1).run();
   if (r.meta.changes !== 1) return err("Username already exists", 409);
   if (!isAdmin(role)) return json(legacyDto({ id, username: f.username, email: f.email, first_name: f.first, last_name: f.last } as UserRow), 201);
   const res = await userWithGroups(env, id);

@@ -46,7 +46,7 @@ If you outgrow it, the Workers paid plan ($5/month) lifts every one of these lim
 | Import | `scripts/import-pocketid.mjs` imports users, groups, passkeys and clients from a Pocket ID SQLite database |
 | Not supported | Passwordless email links, LDAP, SCIM, custom claims, application configuration and logos, refresh tokens, consent screen, client federated identities, pushed authorization requests. The API answers clearly (400 or 404) instead of pretending. |
 
-API keys come in two roles. An **admin** key can do everything the admin API offers, like a Pocket ID API key; use it for Terraform. A **scoped** key can only list users and groups, create non-admin users, manage the members of the groups named in `API_GROUPS`, and create invite links for new users of those groups. That is enough for an app that invites its own users, and a leaked scoped key cannot take over existing accounts.
+API keys come in two roles. An **admin** key can do everything the admin API offers, like a Pocket ID API key; use it for Terraform. A **scoped** key can only list users and groups, create non-admin users, manage the members of the groups named in `API_GROUPS`, and create invite links for the users it created itself, as long as they have no passkey yet and belong only to those groups. That is enough for an app that invites its own users, and a leaked scoped key cannot take over existing accounts, including passkey-less ones created in the admin UI.
 
 ## Deploy your own
 

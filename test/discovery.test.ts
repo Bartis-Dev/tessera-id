@@ -62,3 +62,29 @@ it("publishes SIGNING_KEY_NEXT and requires a kid", async () => {
   const { kid: _kid, ...noKid } = next;
   await expect(jwks({ ...env, SIGNING_KEY_NEXT: JSON.stringify(noKid) })).rejects.toThrow(/kid/);
 });
+
+it("answers browser public clients with CORS on discovery, JWKS, token and userinfo", async () => {
+  const reqs: [string, string][] = [
+    ["GET", "/.well-known/openid-configuration"], ["GET", "/.well-known/jwks.json"],
+    ["POST", "/token"], ["GET", "/userinfo"], ["POST", "/userinfo"],
+  ];
+  for (const [method, path] of reqs) {
+    const res = await SELF.fetch(I + path, { method, headers: { origin: "https://spa.test" } });
+    expect(res.headers.get("access-control-allow-origin"), `${method} ${path}`).toBe("*");
+    expect(res.headers.get("access-control-allow-credentials")).toBeNull();
+  }
+});
+
+it("answers CORS preflight for token and userinfo", async () => {
+  const want: [string, string][] = [["/token", "POST"], ["/userinfo", "GET, POST"]];
+  for (const [path, methods] of want) {
+    const res = await SELF.fetch(I + path, { method: "OPTIONS", headers: { origin: "https://spa.test", "access-control-request-method": "POST" } });
+    expect(res.status, path).toBe(204);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(res.headers.get("access-control-allow-methods")).toBe(methods);
+    expect(res.headers.get("access-control-allow-headers")).toBe("authorization, content-type");
+    expect(res.headers.get("access-control-max-age")).toBe("86400");
+    expect(res.headers.get("access-control-allow-credentials")).toBeNull();
+  }
+  expect((await SELF.fetch(`${I}/authorize`, { method: "OPTIONS" })).status).toBe(404);
+});

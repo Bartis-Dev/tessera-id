@@ -47,7 +47,7 @@ Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_I
 
 API keys have a role, chosen when the key is created in the admin UI:
 
-- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account or reach LabExtend's groups; the rule is re-checked when the link is used, and revoking the key invalidates its links; users it creates always have `email_verified: false`). Every other API route answers 403.
+- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that were created through a scoped key (`users.created_by_scoped_key`), have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account, even a passkey-less one made in the admin UI or whose passkeys were deleted, or reach LabExtend's groups; the rule is re-checked when the link is used, and revoking the key invalidates its links; users it creates always have `email_verified: false`). Every other API route answers 403.
 - `admin` (Terraform): the full admin API, equivalent to an admin account (it can create admins and sign-in links for anyone). Treat it like the owner's passkey: keep it in the password manager or the Terraform backend's secret store only. Login links it mints are bound to the key and stop working when the key is revoked; the user page in the admin UI shows the number of open sign-in links and can revoke them.
 
 Not implemented on purpose: `/api/version/current` (so the provider uses the legacy single-secret endpoint), custom claims, logos, application configuration, SCIM, LDAP. `requiresReauthentication`, PAR and federated client credentials are rejected with 400.
@@ -66,10 +66,12 @@ Secrets (Worker secrets, never in git):
 Key rotation:
 
 1. Generate a new key (same command, different `kid`) and `wrangler secret put SIGNING_KEY_NEXT`. The JWKS now contains both keys; wait until clients have refreshed their JWKS (go-oidc re-fetches on an unknown `kid`, other clients cache for a while; one hour is the token lifetime, so wait at least that).
-2. Move the new key to `SIGNING_KEY` (`wrangler secret put SIGNING_KEY`), then `wrangler secret delete SIGNING_KEY_NEXT`. Tokens signed with the old key expire within an hour.
+2. Move the new key to `SIGNING_KEY` (`wrangler secret put SIGNING_KEY`), then `wrangler secret delete SIGNING_KEY_NEXT`. Tokens signed with the old key expire within an hour. An `id_token_hint` signed by a removed key is treated as no hint at `/end-session` (confirm page), so RP logouts keep working after rotation.
 3. Update `signing-key` in the password manager.
 
 ## Deploy
+
+Applying migration 0002 invalidates outstanding sign-in links (their origin is unknown); re-issue any that are still needed.
 
 Staging first, production after. Staging is a separate Worker (`tessera-staging`) with its own D1 (`tessera-staging`) on `id-test.bartis.dev` (`env.staging` in `wrangler.jsonc`). Wrangler does not inherit `vars`, `d1_databases` and `ratelimits` into an environment, so they are repeated there; `triggers` (cron), `assets`, `observability`, `compatibility_*` and `workers_dev` are inherited. With environments defined, wrangler asks for an explicit target: use `-e staging` or `--env=""` for production.
 

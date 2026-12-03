@@ -74,10 +74,55 @@ describe("end-session", () => {
 
   it("same-origin confirm POST signs out", async () => {
     const { cookie, client } = await setup();
-    const r = await post({ client_id: client.id, post_logout_redirect_uri: OUT, confirm: "1" }, cookie);
+    // form-action 'self' blocks cross-origin redirects of form posts, so the answer is a page, not a redirect.
+    const r = await post({ client_id: client.id, post_logout_redirect_uri: OUT, state: "a&b", confirm: "1" }, cookie);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("location")).toBeNull();
+    const text = await r.text();
+    const url = `${OUT}?state=a%26b`;
+    expect(text).toContain("You are signed out.");
+    expect(text).toContain(`Continue to ${client.id}`);
+    expect(text).toContain(`href="${url.replaceAll("&", "&amp;")}"`);
+    expect(text).toContain(`<meta http-equiv="refresh" content="0;url=${url.replaceAll("&", "&amp;")}">`);
+    expect(r.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(await sessions()).toBe(0);
+  });
+
+  it("same-origin confirm POST without redirect shows the plain signed-out page", async () => {
+    const { cookie } = await setup();
+    const r = await post({ confirm: "1" }, cookie);
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    expect(text).toContain("You are signed out.");
+    expect(text).not.toContain("http-equiv");
+  });
+
+  it("cross-origin RP POST with a matching hint still redirects", async () => {
+    const { cookie, hint } = await setup();
+    const r = await post({ id_token_hint: hint, post_logout_redirect_uri: OUT }, cookie, "https://app.test");
     expect(r.status).toBe(303);
     expect(r.headers.get("location")).toBe(OUT);
     expect(await sessions()).toBe(0);
+  });
+
+  it("hint signed by an unknown kid is treated as no hint", async () => {
+    const { cookie, client, userId } = await setup();
+    const { privateKey } = await generateKeyPair("RS256");
+    const hint = await new SignJWT({ sub: userId, aud: client.id }).setProtectedHeader({ alg: "RS256", kid: "rotated-away" }).setIssuer(env.ISSUER).sign(privateKey);
+    const r = await get({ id_token_hint: hint }, cookie);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain("Sign out of Tessera ID?");
+    expect(await sessions()).toBe(1);
+    // Without a session there is nothing to confirm.
+    expect((await get({ id_token_hint: hint })).status).toBe(200);
+  });
+
+  it("hint with a known kid but wrong iss is 400", async () => {
+    const { cookie, client, userId } = await setup();
+    const jwk = JSON.parse(env.SIGNING_KEY);
+    const hint = await new SignJWT({ sub: userId, aud: client.id }).setProtectedHeader({ alg: "RS256", kid: jwk.kid }).setIssuer("https://evil.test").sign(await importJWK(jwk, "RS256"));
+    expect((await get({ id_token_hint: hint }, cookie)).status).toBe(400);
+    expect(await sessions()).toBe(1);
   });
 
   it("cross-origin confirm POST without hint does not sign out", async () => {

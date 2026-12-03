@@ -46,11 +46,22 @@ export function withSecurityHeaders(res: Response): Response {
   return out;
 }
 
+// Browser public clients (SPAs) call these cross-origin. None use cookies, so * without credentials is safe.
+const CORS_GET = new Set(["/.well-known/openid-configuration", "/.well-known/jwks.json"]);
+const PREFLIGHT: Record<string, string> = { "/token": "POST", "/userinfo": "GET, POST" };
+
 async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const { pathname } = new URL(req.url);
+  if (req.method === "OPTIONS" && PREFLIGHT[pathname]) {
+    return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": PREFLIGHT[pathname], "access-control-allow-headers": "authorization, content-type", "access-control-max-age": "86400" } });
+  }
   for (const [method, re, handler] of routes) {
     const m = req.method === method ? pathname.match(re) : null;
-    if (m) return handler(req, env, ctx, m);
+    if (m) {
+      const res = await handler(req, env, ctx, m);
+      if (CORS_GET.has(pathname) || PREFLIGHT[pathname]) res.headers.set("access-control-allow-origin", "*");
+      return res;
+    }
   }
   return errorPage("Page not found", 404);
 }

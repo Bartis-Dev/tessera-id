@@ -10,13 +10,13 @@ const MAX: Record<string, number> = { id_token_hint: 8192, state: 512 };
 
 class Bad extends Error {}
 
-// Signature and issuer only; exp is deliberately ignored (RP-initiated logout allows expired hints).
-async function verifyHint(env: Env, token: string): Promise<{ sub: string; aud: string | null }> {
+// Signature and issuer only; a kid that is no longer (or never was) ours counts as no hint, since RPs keep old ID tokens past a key rotation; exp is deliberately ignored (RP-initiated logout allows expired hints).
+async function verifyHint(env: Env, token: string): Promise<{ sub: string; aud: string | null } | null> {
   try {
     const h = decodeProtectedHeader(token);
     if (h.alg !== "RS256") throw new Bad();
     const jwk = (await jwks(env)).keys.find((k) => k.kid === h.kid);
-    if (!jwk) throw new Bad();
+    if (!jwk) return null;
     const { payload } = await compactVerify(token, await importJWK(jwk, "RS256"), { algorithms: ["RS256"] });
     const c = JSON.parse(new TextDecoder().decode(payload));
     if (c.iss !== env.ISSUER || typeof c.sub !== "string") throw new Bad();
@@ -27,8 +27,11 @@ async function verifyHint(env: Env, token: string): Promise<{ sub: string; aud: 
   }
 }
 
-const signedOut = () =>
-  noStore(html(layout("Signed out", `<section class="card flush"><div class="card-body"><h1>You are signed out.</h1><a class="btn btn-primary btn-block" href="/signin">Sign in again</a></div></section>`)));
+// A form POST must not be answered with a cross-origin redirect (CSP form-action 'self' blocks it), so the confirm flow gets a page that continues by link and meta refresh.
+const signedOut = (next?: { url: string; name: string }) => {
+  const u = next && esc(next.url);
+  return noStore(html(layout("Signed out", `${next ? `<meta http-equiv="refresh" content="0;url=${u}">` : ""}<section class="card flush"><div class="card-body"><h1>You are signed out.</h1>${next ? `<a class="btn btn-primary btn-block" href="${u}">Continue to ${esc(next.name)}</a>` : ""}<a class="btn ${next ? "" : "btn-primary "}btn-block" href="/signin">Sign in again</a></div></section>`)));
+};
 
 function confirmPage(p: URLSearchParams): Response {
   const hidden = PARAMS.filter((k) => p.has(k)).map((k) => `<input type="hidden" name="${k}" value="${esc(p.get(k)!)}">`).join("");
@@ -44,25 +47,28 @@ async function endSession(req: Request, env: Env): Promise<Response> {
       if (all.length > 1 || (all[0] ?? "").length > (MAX[k] ?? 2048)) throw new Bad();
     }
     const hint = p.get("id_token_hint");
-    const claims = hint ? await verifyHint(env, hint) : null;
+    const claims = hint ? await verifyHint(env, hint) : null; // null: no usable hint
     const given = p.get("client_id");
     if (claims?.aud && given && claims.aud !== given) throw new Bad();
     const clientId = claims?.aud ?? given;
     const target = p.get("post_logout_redirect_uri");
     let dest: URL | null = null;
+    let name = "";
     if (target) {
-      const row = clientId ? await env.DB.prepare("SELECT logout_redirect_uris FROM clients WHERE id = ?1").bind(clientId).first<{ logout_redirect_uris: string }>() : null;
+      const row = clientId ? await env.DB.prepare("SELECT name, logout_redirect_uris FROM clients WHERE id = ?1").bind(clientId).first<{ name: string; logout_redirect_uris: string }>() : null;
       if (!row || !(JSON.parse(row.logout_redirect_uris || "[]") as string[]).includes(target)) throw new Bad();
       dest = new URL(target);
+      name = row.name;
       const state = p.get("state");
       if (state) dest.searchParams.set("state", state);
     }
+    const confirmed = post && p.get("confirm") === "1" && sameOrigin(req, env);
     const session = await getSession(env, req);
     if (session) {
       const proven = claims !== null && claims.sub === session.user.id;
-      if (!proven && !(post && p.get("confirm") === "1" && sameOrigin(req, env))) return confirmPage(p);
+      if (!proven && !confirmed) return confirmPage(p);
     }
-    const res = dest ? redirect(dest.toString(), post ? 303 : 302) : signedOut();
+    const res = !dest ? signedOut() : confirmed ? signedOut({ url: dest.toString(), name }) : redirect(dest.toString(), post ? 303 : 302);
     // Without a session there is nothing to sign out; a cross-site POST must not get to clear the cookie.
     if (session) res.headers.set("set-cookie", await destroySession(env, req));
     return noStore(res);

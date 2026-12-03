@@ -7,15 +7,15 @@ export const MAX_LINK_TTL = 2678400; // 31 days, Pocket ID's limit
 
 export const apiGroups = (env: Env) => new Set(env.API_GROUPS.split(",").map((g) => g.trim()).filter(Boolean));
 
-// What a scoped API key may mint a link for: passkey-less, non-admin users solely in API_GROUPS (no group is fine).
+// What a scoped API key may mint a link for: passkey-less, non-admin users it created itself (users.created_by_scoped_key), solely in API_GROUPS (no group is fine).
 // Used when minting and again when the link is used, so the rule cannot drift.
 export async function scopedLinkBlock(env: Env, userId: string): Promise<"admin" | "managed" | null> {
-  const u = await env.DB.prepare("SELECT is_admin FROM users WHERE id = ?1").bind(userId).first<{ is_admin: number }>();
+  const u = await env.DB.prepare("SELECT is_admin, created_by_scoped_key FROM users WHERE id = ?1").bind(userId).first<{ is_admin: number; created_by_scoped_key: number }>();
   if (!u || u.is_admin) return "admin";
   const { results: gs } = await env.DB.prepare("SELECT g.name FROM group_members gm JOIN groups g ON g.id = gm.group_id WHERE gm.user_id = ?1").bind(userId).all<{ name: string }>();
   const creds = (await env.DB.prepare("SELECT COUNT(*) AS n FROM credentials WHERE user_id = ?1").bind(userId).first<{ n: number }>())!.n;
   const allowed = apiGroups(env);
-  return creds > 0 || !gs.every((g) => allowed.has(g.name)) ? "managed" : null;
+  return creds > 0 || !u.created_by_scoped_key || !gs.every((g) => allowed.has(g.name)) ? "managed" : null;
 }
 
 async function linkAllowed(env: Env, userId: string, apiKeyHash: string | null): Promise<boolean> {

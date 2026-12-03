@@ -5,10 +5,10 @@ import { newId, now, randomToken, sha256 } from "../src/util";
 
 const env = rawEnv as unknown as Env;
 
-export async function seedUser(o: { username: string; email?: string; first_name?: string; last_name?: string; is_admin?: boolean }): Promise<string> {
+export async function seedUser(o: { username: string; email?: string; first_name?: string; last_name?: string; is_admin?: boolean; scoped?: boolean }): Promise<string> {
   const id = newId();
-  await env.DB.prepare("INSERT INTO users (id, username, email, first_name, last_name, is_admin, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)")
-    .bind(id, o.username, o.email ?? null, o.first_name ?? "", o.last_name ?? "", o.is_admin ? 1 : 0, now()).run();
+  await env.DB.prepare("INSERT INTO users (id, username, email, first_name, last_name, is_admin, created_at, updated_at, created_by_scoped_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)")
+    .bind(id, o.username, o.email ?? null, o.first_name ?? "", o.last_name ?? "", o.is_admin ? 1 : 0, now(), o.scoped ? 1 : 0).run();
   return id;
 }
 

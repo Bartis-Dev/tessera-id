@@ -133,7 +133,7 @@ it("PUT handles more than 100 members", async () => {
 });
 
 it("creates one-time access tokens that work at /lc", async () => {
-  const uid = await seedUser({ username: "inv" });
+  const uid = await seedUser({ username: "inv", scoped: true });
   const res = await call("POST", `/users/${uid}/one-time-access-token`, { ttl: 3600 });
   expect(res.status).toBe(201);
   const { token } = (await res.json()) as { token: string };
@@ -144,7 +144,7 @@ it("creates one-time access tokens that work at /lc", async () => {
 });
 
 it("validates ttl and user id", async () => {
-  const uid = await seedUser({ username: "inv" });
+  const uid = await seedUser({ username: "inv", scoped: true });
   for (const ttl of [0, 2678401, -5, 1.5, "60", null, undefined]) {
     expect((await call("POST", `/users/${uid}/one-time-access-token`, { ttl })).status, String(ttl)).toBe(400);
   }
@@ -188,9 +188,9 @@ it("PUT refuses groups outside API_GROUPS and leaves membership alone", async ()
 it("links are refused for users with a passkey or in other groups", async () => {
   const f = await seedGroup("filer2");
   const other = await seedGroup("labextend-admins");
-  const withKey = await seedUser({ username: "k" });
+  const withKey = await seedUser({ username: "k", scoped: true });
   await env.DB.prepare("INSERT INTO credentials (id, user_id, public_key, name, created_at) VALUES ('c1', ?1, x'00', 'p', 1)").bind(withKey).run();
-  const multi = await seedUser({ username: "m" });
+  const multi = await seedUser({ username: "m", scoped: true });
   await addMember(f, multi);
   await addMember(other, multi);
   for (const u of [withKey, multi]) {
@@ -206,4 +206,28 @@ it("filer2 invite flow works: create user, add to filer2, create link", async ()
   const u = (await (await call("POST", "/users", newUser({ username: "invitee" }))).json()) as any;
   expect((await call("PUT", `/user-groups/${g}/users`, { userIds: [u.id] })).status).toBe(204);
   expect((await call("POST", `/users/${u.id}/one-time-access-token`, { ttl: 3600 })).status).toBe(201);
+});
+
+it("scoped key cannot mint links for users it did not create", async () => {
+  const f = await seedGroup("filer2");
+  // Created in the admin UI (or imported): no passkey yet, but not created through a scoped key.
+  const adminMade = await seedUser({ username: "alice" });
+  await addMember(f, adminMade);
+  // Passkeys deleted for recovery: still not the key's user.
+  const recovered = await seedUser({ username: "bob" });
+  for (const u of [adminMade, recovered]) {
+    const res = await call("POST", `/users/${u}/one-time-access-token`, { ttl: 60 });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "links only for new users of API-managed groups" });
+  }
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM login_links").first<any>()).n).toBe(0);
+});
+
+it("users created through a scoped key are flagged, admin-key users are not", async () => {
+  const adminKey = await seedApiKey("adm", "admin");
+  const a = (await (await call("POST", "/users", newUser({ username: "viaScoped" }))).json()) as any;
+  const b = (await (await call("POST", "/users", newUser({ username: "viaAdmin" }), adminKey)).json()) as any;
+  const flag = async (id: string) => (await env.DB.prepare("SELECT created_by_scoped_key AS f FROM users WHERE id = ?1").bind(id).first<any>()).f;
+  expect(await flag(a.id)).toBe(1);
+  expect(await flag(b.id)).toBe(0);
 });
