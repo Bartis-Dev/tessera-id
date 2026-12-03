@@ -47,7 +47,7 @@ Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_I
 
 API keys have a role, chosen when the key is created in the admin UI:
 
-- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account or reach LabExtend's groups). Every other API route answers 403.
+- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account or reach LabExtend's groups; the rule is re-checked when the link is used, and revoking the key invalidates its links). Every other API route answers 403.
 - `admin` (Terraform): the full admin API, equivalent to an admin account (it can create admins and sign-in links for anyone). Treat it like the owner's passkey: keep it in the password manager or the Terraform backend's secret store only.
 
 Not implemented on purpose: `/api/version/current` (so the provider uses the legacy single-secret endpoint), custom claims, logos, application configuration, SCIM, LDAP. `requiresReauthentication`, PAR and federated client credentials are rejected with 400.
@@ -113,7 +113,7 @@ Prints a single-use link valid for one hour (uses `wrangler d1 execute`, so it n
 - Passkeys are bound to the RP ID (`id.bartis.dev`). They do not work on any other domain, so temporary-domain tests need fresh passkeys.
 - Client secrets cannot be imported (Pocket ID stores them hashed): rotate every client secret after the import.
 - Deleting a passkey (own, or by an admin) signs out other sessions of that user; the own delete keeps the current session.
-- API keys cannot create admin users. A login link from a session does not count as a fresh passkey sign-in, so it cannot open the admin UI.
+- Scoped API keys cannot create admin users; admin keys can (treat them like the owner's passkey). A login link from a session does not count as a fresh passkey sign-in, so it cannot open the admin UI.
 - `Referrer-Policy` is `same-origin`, not `no-referrer`: with `no-referrer` Chrome sends `Origin: null` on form POSTs and the CSRF check rejects every form.
 - The `__Host-` session cookie needs HTTPS; `http://localhost` is the only plain-HTTP origin browsers accept (used by e2e).
 - After switching an app's IdP or changing endpoint paths, restart the app: go-oidc clients (LabExtend, filer2) cache discovery at startup.
