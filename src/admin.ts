@@ -9,7 +9,7 @@ type C = { req: Request; env: Env; admin: User; form: URLSearchParams; q: URLSea
 type Handler = (c: C) => Response | Promise<Response>;
 type Route = [string, RegExp, (req: Request, env: Env, ctx: ExecutionContext, m: RegExpMatchArray) => Promise<Response>];
 
-const GROUP = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+export const GROUP = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const TTLS: [number, string][] = [[3600, "1 hour"], [86400, "24 hours"], [604800, "7 days"]];
 const OK: Record<string, string> = {
   created: "Created.", saved: "Saved.", deleted: "Deleted.", enabled: "User enabled.", disabled: "User disabled and signed out everywhere.",
