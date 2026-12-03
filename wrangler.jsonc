@@ -15,7 +15,7 @@
     "ISSUER": "https://id.bartis.dev",
     "ORIGIN": "https://id.bartis.dev",
     "RP_ID": "id.bartis.dev",
-    "RP_NAME": "Tessera",
+    "RP_NAME": "Tessera ID",
     "API_GROUPS": "filer2"
   },
   "ratelimits": [
@@ -34,7 +34,7 @@
         "ISSUER": "https://id-test.bartis.dev",
         "ORIGIN": "https://id-test.bartis.dev",
         "RP_ID": "id-test.bartis.dev",
-        "RP_NAME": "Tessera (staging)",
+        "RP_NAME": "Tessera ID (staging)",
         "API_GROUPS": "filer2"
       },
       "ratelimits": [

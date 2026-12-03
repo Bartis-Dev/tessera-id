@@ -1,4 +1,4 @@
-# Tessera
+# Tessera ID
 
 A small passkey-only OpenID Connect provider for `id.bartis.dev`, running as one Cloudflare Worker with D1. It replaces Pocket ID so that sign-in for LabExtend and filer2 does not depend on a single server. Design and decisions: [superpowers/specs/2026-12-02-idp-design.md](superpowers/specs/2026-12-02-idp-design.md).
 

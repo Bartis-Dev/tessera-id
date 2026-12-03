@@ -82,6 +82,7 @@ a:focus-visible { outline: 2px solid var(--act); outline-offset: 3px; border-rad
 .top { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); flex-wrap: wrap; margin-bottom: var(--s5); }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 0.9375rem; color: var(--text); text-decoration: none; }
 .brand:hover { color: var(--text); }
+.brand-id { margin-left: 6px; padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: 4px; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.08em; color: var(--muted); vertical-align: 2px; }
 .brand svg { height: 28px; width: auto; flex: none; }
 .host { font: 400 0.75rem var(--mono); color: var(--muted); }
 .top-nav { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; font-size: 0.875rem; }

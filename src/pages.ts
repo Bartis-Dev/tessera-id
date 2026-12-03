@@ -16,7 +16,7 @@ const CONTRACT = `<!--
 THESIS: a passkey is half of a broken Roman token; the sign-in page shows the token and asks you to show your half. Refuses the generic centered white login card with a blue button.
 OWN-WORLD: dark console (ground #0b0d0e, panel #121516, data panel #0f1213, hairlines #232829), Hanken Grotesk text, JetBrains Mono only for data (hosts, ids, scopes, dates, secrets, URLs), one action colour verde #4f9a76 on ink #06110b; the mosaic token (ochre/marble left, verde/pompeii right) is the only place the Roman colours appear.
 STORY: a member lands from an app, sees which app asks and what it will receive, presses one button, the token halves join, they are back in the app.
-FIRST VIEWPORT: centered 460px column: mini mark + "Tessera" left, instance host in mono right; card with the full token (96px) beside "<App> asks you to sign in", heading "Show your half.", lead, full-width verde button; request details in the data panel at the bottom of the card; recovery hint under the card.
+FIRST VIEWPORT: centered 460px column: mini mark + "Tessera ID" left (the only mark on screen), instance host in mono right; card with "<App> asks you to sign in", heading "Show your half.", lead, full-width verde button; request details in the data panel at the bottom of the card; recovery hint under the card.
 FORM: mosaic console, owner pick M3 (mix of directions B and C), seed key 532bbdb4 (user-pinned directions override the roll).
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 -->`;
@@ -33,7 +33,7 @@ export function setInstanceHost(issuer: string): void {
 
 export function layout(title: string, body: string, user?: User, current?: "account" | "admin"): string {
   const host = instanceHost ? `<span class="host">${esc(instanceHost)}</span>` : "";
-  const brand = `<a class="brand" href="/">${LOGO_MINI_SVG}Tessera</a>`;
+  const brand = `<a class="brand" href="/" aria-label="Tessera ID">${LOGO_MINI_SVG}<span>Tessera<span class="brand-id">ID</span></span></a>`;
   const top = user
     ? `<header class="top">${brand}<nav class="top-nav" aria-label="Account">${host}<div class="top-links"><span class="who">${esc(user.first_name)}</span><a href="/account"${
         current === "account" ? ' aria-current="page"' : ""
@@ -46,7 +46,7 @@ export function layout(title: string, body: string, user?: User, current?: "acco
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)}</title>
+<title>${esc(title)} · Tessera ID</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/hanken-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
@@ -92,7 +92,7 @@ async function requester(env: Env, ret: string): Promise<{ name: string; host: s
 async function signin(req: Request, env: Env): Promise<Response> {
   const ret = safeReturn(new URL(req.url).searchParams.get("return"));
   const app = await requester(env, ret);
-  const band = app ? `<p><b>${esc(app.name)}</b> asks you to sign in</p>` : `<p>Sign in to <b>Tessera</b></p>`;
+  const band = app ? `<p><b>${esc(app.name)}</b> asks you to sign in</p>` : `<p>Sign in to <b>Tessera ID</b></p>`;
   const rows = app
     ? `<dl class="data"><dt>Application</dt><dd>${esc(app.name)}</dd>${app.host ? `<dt>Returns to</dt><dd>${esc(app.host)}</dd>` : ""}${
         app.shares.length ? `<dt>Shares</dt><dd>${app.shares.map((t) => `<span class="tag">${t}</span>`).join("")}</dd>` : ""

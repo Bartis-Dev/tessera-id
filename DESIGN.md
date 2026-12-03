@@ -134,7 +134,7 @@ components:
     rounded: "{rounded.tag}"
 ---
 
-# Design System: Tessera
+# Design System: Tessera ID
 
 ## Overview
 

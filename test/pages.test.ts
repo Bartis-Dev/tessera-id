@@ -71,7 +71,7 @@ it("sign-in shows the requesting application and what it receives", async () => 
   expect(t).not.toMatch(/ style=|<script>/);
   for (const plain of ["/signin", "/signin?return=%2Fauthorize%3Fclient_id%3Dnope", "/signin?return=%2Faccount"]) {
     const p = await (await get(plain)).text();
-    expect(p, plain).toContain("Sign in to <b>Tessera</b>");
+    expect(p, plain).toContain("Sign in to <b>Tessera ID</b>");
     expect(p, plain).not.toContain('class="data"');
   }
   await env.DB.prepare("DELETE FROM clients WHERE id = 'c-ui'").run();

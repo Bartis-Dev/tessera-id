@@ -24,7 +24,7 @@ async function show(env: Env, token: string): Promise<Response> {
   return noStore(html(layout(
     "Sign in",
     `<section class="card flush">
-<div class="band"><p>One-time sign-in link for <b>Tessera</b></p></div>
+<div class="band"><p>One-time sign-in link for <b>Tessera ID</b></p></div>
 <div class="card-body">
 <h1>Continue to sign in</h1>
 <p class="lead">This link signs you in once. You will be asked to add a passkey.</p>

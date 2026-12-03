@@ -29,7 +29,7 @@ Not a competitor to Pocket ID. Same idea (passkeys only, small, self-hosted), di
 - Open decision: how an operator's own instance name or logo appears for a public open-source release (currently not configurable).
 
 ## Brand Commitments
-- Name: **Tessera** (owner's choice; a Roman tessera was a token shown as proof of identity or right of entry).
+- Name: **Tessera ID**, short Tessera (renamed 2026-12-03 to stand apart from Tesseral, a commercial auth/SSO product, and other Tessera projects; owner's choice; a Roman tessera was a token shown as proof of identity or right of entry).
 - Credit: at most a very small, unobtrusive note linking to the author (bartis.me) or the project; nothing if it feels like too much. Owner decision pending in the design phase.
 - Owner rejects generic "AI-looking" design; must not look like a template.
 
