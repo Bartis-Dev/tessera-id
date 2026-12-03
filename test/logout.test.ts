@@ -117,6 +117,22 @@ describe("end-session", () => {
     expect((await get({ id_token_hint: hint })).status).toBe(200);
   });
 
+  it("unknown-kid hint still selects the client for the logout redirect, but proves nothing", async () => {
+    const { cookie, client, userId } = await setup();
+    const { privateKey } = await generateKeyPair("RS256");
+    const hint = await new SignJWT({ sub: userId, aud: client.id }).setProtectedHeader({ alg: "RS256", kid: "rotated-away" }).setIssuer(env.ISSUER).sign(privateKey);
+    const q = { id_token_hint: hint, post_logout_redirect_uri: OUT };
+    const withSession = await get(q, cookie);
+    expect(withSession.status).toBe(200);
+    expect(await withSession.text()).toContain("Sign out of Tessera ID?");
+    expect(await sessions()).toBe(1);
+    const without = await get(q);
+    expect(without.status).toBe(302);
+    expect(without.headers.get("location")).toBe(OUT);
+    // The unverified aud only picks whose URIs may match; another URI is still refused.
+    expect((await get({ ...q, post_logout_redirect_uri: "https://evil.test/" })).status).toBe(400);
+  });
+
   it("hint with a known kid but wrong iss is 400", async () => {
     const { cookie, client, userId } = await setup();
     const jwk = JSON.parse(env.SIGNING_KEY);

@@ -1,4 +1,4 @@
-import { compactVerify, decodeProtectedHeader, importJWK } from "jose";
+import { compactVerify, decodeJwt, decodeProtectedHeader, importJWK } from "jose";
 import type { Env } from "./env";
 import { jwks } from "./keys";
 import { errorPage, layout } from "./pages";
@@ -10,18 +10,21 @@ const MAX: Record<string, number> = { id_token_hint: 8192, state: 512 };
 
 class Bad extends Error {}
 
-// Signature and issuer only; a kid that is no longer (or never was) ours counts as no hint, since RPs keep old ID tokens past a key rotation; exp is deliberately ignored (RP-initiated logout allows expired hints).
-async function verifyHint(env: Env, token: string): Promise<{ sub: string; aud: string | null } | null> {
+const audOf = (c: { aud?: unknown }): string | null =>
+  typeof c.aud === "string" ? c.aud : Array.isArray(c.aud) && c.aud.length === 1 && typeof c.aud[0] === "string" ? c.aud[0] : null;
+
+// Signature and issuer only; exp is deliberately ignored (RP-initiated logout allows expired hints).
+// A kid that is no longer ours (RPs keep old ID tokens past a key rotation) proves nothing: sub is null, and the unverified aud only selects whose registered logout URIs may match.
+async function verifyHint(env: Env, token: string): Promise<{ sub: string | null; aud: string | null } | null> {
   try {
     const h = decodeProtectedHeader(token);
     if (h.alg !== "RS256") throw new Bad();
     const jwk = (await jwks(env)).keys.find((k) => k.kid === h.kid);
-    if (!jwk) return null;
+    if (!jwk) return { sub: null, aud: audOf(decodeJwt(token)) };
     const { payload } = await compactVerify(token, await importJWK(jwk, "RS256"), { algorithms: ["RS256"] });
     const c = JSON.parse(new TextDecoder().decode(payload));
     if (c.iss !== env.ISSUER || typeof c.sub !== "string") throw new Bad();
-    const aud = typeof c.aud === "string" ? c.aud : Array.isArray(c.aud) && c.aud.length === 1 && typeof c.aud[0] === "string" ? c.aud[0] : null;
-    return { sub: c.sub, aud };
+    return { sub: c.sub, aud: audOf(c) };
   } catch {
     throw new Bad();
   }
@@ -65,7 +68,7 @@ async function endSession(req: Request, env: Env): Promise<Response> {
     const confirmed = post && p.get("confirm") === "1" && sameOrigin(req, env);
     const session = await getSession(env, req);
     if (session) {
-      const proven = claims !== null && claims.sub === session.user.id;
+      const proven = claims !== null && claims.sub !== null && claims.sub === session.user.id;
       if (!proven && !confirmed) return confirmPage(p);
     }
     const res = !dest ? signedOut() : confirmed ? signedOut({ url: dest.toString(), name }) : redirect(dest.toString(), post ? 303 : 302);
