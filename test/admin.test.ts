@@ -72,7 +72,7 @@ it("admin responses are no-store and the overview shows counts", async () => {
 
 it("client creation stores only the hash and shows the secret once", async () => {
   const g = await seedGroup("team");
-  const r = await post("/admin/clients", { name: "App", redirect_uris: "https://app.test/cb\nhttp://localhost:8080/cb\nhttps://app.test/cb", g });
+  const r = await post("/admin/clients", { name: "App", redirect_uris: "https://app.test/cb\nhttp://localhost:8080/cb\nhttps://app.test/cb", g, is_group_restricted: "1" });
   expect(r.status).toBe(200);
   expect(r.headers.get("cache-control")).toBe("no-store");
   const t = await r.text();
@@ -260,7 +260,8 @@ it("client group labels: All users only when not restricted, Nobody when restric
   await post("/admin/clients", { name: "Closed", redirect_uris: "https://b.test/cb", g, is_group_restricted: "1" });
   await post("/admin/clients", { name: "Locked", redirect_uris: "https://c.test/cb", is_group_restricted: "1" });
   // Groups selected but not restricted: the list must not claim they apply.
-  await post("/admin/clients", { name: "Loose", redirect_uris: "https://d.test/cb", g });
+  await post("/admin/clients", { name: "Loose", redirect_uris: "https://d.test/cb" });
+  await post(`/admin/clients/${(await env.DB.prepare("SELECT id FROM clients WHERE name = 'Loose'").first<{ id: string }>())!.id}/edit`, { name: "Loose", redirect_uris: "https://d.test/cb", pkce_required: "1", g });
   const t = await (await get("/admin/clients")).text();
   const cell = (name: string) => new RegExp(`${name}<br>[\\s\\S]*?<td data-label="Allowed groups">([^<]*)</td>`).exec(t)![1];
   expect([cell("Open"), cell("Closed"), cell("Locked"), cell("Loose")]).toEqual(["All users", "team", "Nobody", "All users"]);
@@ -276,7 +277,7 @@ it("client group labels: All users only when not restricted, Nobody when restric
 it("client edit updates URIs and groups; invalid input changes nothing; secret untouched", async () => {
   const g1 = await seedGroup("g1");
   const g2 = await seedGroup("g2");
-  await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb", g: g1 });
+  await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb", g: g1, is_group_restricted: "1" });
   const before = (await env.DB.prepare("SELECT id, secret_hash FROM clients").first<{ id: string; secret_hash: string }>())!;
   const editPage = await (await get(`/admin/clients/${before.id}/edit`)).text();
   expect(editPage).toContain("https://a.test/cb");
@@ -375,6 +376,20 @@ it("is_group_restricted is saved exactly as ticked, never derived from the group
   expect(await count("SELECT COUNT(*) AS n FROM client_groups WHERE client_id = ?1", id)).toBe(1);
   await save({ g: g2, is_group_restricted: "1" });
   expect(await restricted()).toBe(1);
+});
+
+it("create refuses selected groups without the restriction box; edit stays permissive and shows a note", async () => {
+  const g = await seedGroup("team");
+  const r = await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb", g });
+  expect(r.status).toBe(400);
+  expect(await r.text()).toContain("Tick &#39;Only members of the selected groups can sign in&#39; or select no groups.");
+  expect(await count("SELECT COUNT(*) AS n FROM clients")).toBe(0);
+  await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb" });
+  const id = (await env.DB.prepare("SELECT id FROM clients").first<{ id: string }>())!.id;
+  const note = "Selected groups have no effect while this is unticked.";
+  expect(await (await get(`/admin/clients/${id}/edit`)).text()).not.toContain(note);
+  await post(`/admin/clients/${id}/edit`, { name: "App", redirect_uris: "https://a.test/cb", pkce_required: "1", g });
+  expect(await (await get(`/admin/clients/${id}/edit`)).text()).toContain(note);
 });
 
 it("deleting a client also deletes its codes and access tokens", async () => {

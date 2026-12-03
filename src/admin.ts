@@ -320,7 +320,7 @@ ${field("Logout redirect URIs (optional)", `<textarea name="logout_redirect_uris
 <label class="check"><input type="checkbox" name="is_public" value="1"${o.isPublic ? " checked" : ""}> Public client (no secret)</label>
 <div class="field">Allowed groups${gs.length ? checks("g", gs) : '<span class="muted">No groups yet.</span>'}
 <label class="check"><input type="checkbox" name="is_group_restricted" value="1"${o.restricted ? " checked" : ""}> Only members of the selected groups can sign in</label>
-<span>Unchecked: every user can sign in. Checked with no group selected: nobody can sign in.</span></div>`;
+<span>Unchecked: every user can sign in. Checked with no group selected: nobody can sign in.</span>${!create && !o.restricted && gs.some((g) => g.on) ? "<span>Selected groups have no effect while this is unticked.</span>" : ""}</div>`;
 
 const clientGroupRows = async (env: Env, clientId: string) =>
   (await env.DB.prepare("SELECT g.id, g.name AS label, cg.client_id IS NOT NULL AS on_ FROM groups g LEFT JOIN client_groups cg ON cg.group_id = g.id AND cg.client_id = ?1 ORDER BY g.name")
@@ -361,7 +361,7 @@ async function clientEditPage(c: C) {
 }
 
 // Shared by create and edit: name, redirect URIs, logout URIs and flags.
-function clientFields(c: C) {
+function clientFields(c: C, create = false) {
   const name = (c.form.get("name") ?? "").trim();
   if (name.length < 1 || name.length > 64) return "The name must be 1 to 64 characters.";
   const uris = parseRedirectUris(c.form.get("redirect_uris") ?? "");
@@ -369,7 +369,10 @@ function clientFields(c: C) {
   const logout = validateUris(splitLines(c.form.get("logout_redirect_uris") ?? ""), 0);
   if (typeof logout === "string") return logout;
   const isPublic = c.form.get("is_public") ? 1 : 0;
-  return { name, uris, logout, isPublic, pkce: c.form.get("pkce_required") ? 1 : 0, restricted: c.form.get("is_group_restricted") ? 1 : 0 };
+  const restricted = c.form.get("is_group_restricted") ? 1 : 0;
+  // Create fails closed; edit stays permissive because Terraform-managed clients may legitimately have this combination.
+  if (create && !restricted && c.form.getAll("g").length) return "Tick 'Only members of the selected groups can sign in' or select no groups.";
+  return { name, uris, logout, isPublic, pkce: c.form.get("pkce_required") ? 1 : 0, restricted };
 }
 
 // The restriction flag is saved as ticked; it is never derived from the group list (restricted without groups admits nobody).
@@ -393,7 +396,7 @@ async function clientEdit(c: C) {
 }
 
 async function clientCreate(c: C) {
-  const f = clientFields(c);
+  const f = clientFields(c, true);
   if (typeof f === "string") return bad(f);
   const id = newId();
   const secret = f.isPublic ? "" : randomToken();
