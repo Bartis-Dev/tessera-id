@@ -2,6 +2,7 @@ import type { Env } from "./env";
 import { discovery, jwksRoute } from "./keys";
 import { adminRoutes } from "./admin";
 import { apiRoutes } from "./api";
+import { logoutRoutes } from "./logout";
 import { linkRoutes } from "./links";
 import { now } from "./util";
 import { errorPage, pageRoutes, setInstanceHost } from "./pages";
@@ -25,6 +26,7 @@ const routes: [string, RegExp, Handler][] = [
   ...linkRoutes,
   ...adminRoutes,
   ...apiRoutes,
+  ...logoutRoutes,
   ...pageRoutes,
 ];
 
