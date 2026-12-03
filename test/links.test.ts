@@ -4,14 +4,14 @@ import type { Env } from "../src/env";
 import { createLoginLink } from "../src/links";
 import { requireAdmin } from "../src/session";
 import { now, sha256 } from "../src/util";
-import { seedUser } from "./fixtures";
+import { addMember, seedGroup, seedUser } from "./fixtures";
 
 const env = rawEnv as unknown as Env;
 const O = "https://id.test";
 const INVALID = "This link is invalid or has expired.";
 
 beforeEach(async () => {
-  await env.DB.batch(["login_links", "sessions", "users"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+  await env.DB.batch(["login_links", "sessions", "group_members", "groups", "credentials", "api_keys", "users"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
 });
 
 const get = (path: string, cookie?: string) => SELF.fetch(O + path, { redirect: "manual", headers: cookie ? { cookie } : {} });
@@ -104,3 +104,48 @@ it("stores only the hash and rejects bad ttls", async () => {
   for (const ttl of [0, -1, 2678401, 1.5, NaN]) await expect(createLoginLink(env, uid, ttl)).rejects.toThrow(RangeError);
   await expect(createLoginLink(env, uid, 2678400)).resolves.toBeTypeOf("string");
 });
+
+describe_scoped();
+
+function describe_scoped() {
+  const setup = async () => {
+    const keyHash = await sha256("k-" + Math.random());
+    await env.DB.prepare("INSERT INTO api_keys (key_hash, name, created_at, role) VALUES (?1, 'k', 1, 'scoped')").bind(keyHash).run();
+    const uid = await seedUser({ username: "inv" });
+    const token = await createLoginLink(env, uid, 600, keyHash);
+    return { keyHash, uid, token };
+  };
+  const burned = async (token: string) => !(await env.DB.prepare("SELECT 1 FROM login_links WHERE token_hash = ?1").bind(await sha256(token)).first());
+  const cases: [string, (c: { keyHash: string; uid: string }) => Promise<unknown>][] = [
+    ["key revoked", (c) => env.DB.prepare("DELETE FROM api_keys WHERE key_hash = ?1").bind(c.keyHash).run()],
+    ["key promoted to admin role", (c) => env.DB.prepare("UPDATE api_keys SET role = 'admin' WHERE key_hash = ?1").bind(c.keyHash).run()],
+    ["user registered a passkey", (c) => env.DB.prepare("INSERT INTO credentials (id, user_id, public_key, name, created_at) VALUES ('c1', ?1, x'00', 'p', 1)").bind(c.uid).run()],
+    ["user became admin", (c) => env.DB.prepare("UPDATE users SET is_admin = 1 WHERE id = ?1").bind(c.uid).run()],
+    ["user joined a group outside API_GROUPS", async (c) => {
+      const g = await seedGroup("labextend");
+      await addMember(g, c.uid);
+    }],
+  ];
+  for (const [name, mutate] of cases) {
+    it(`scoped-key link is refused and burned when: ${name}`, async () => {
+      const c = await setup();
+      await mutate(c);
+      const g = await get(`/lc/${c.token}`);
+      expect(g.status).toBe(400);
+      expect(await g.text()).toContain(INVALID);
+      const p = await post(`/lc/${c.token}`);
+      expect(p.status).toBe(400);
+      expect(await p.text()).toContain(INVALID);
+      expect(p.headers.getSetCookie().join()).not.toContain("tessera_session=.");
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?1").bind(c.uid).first()).toEqual({ n: 0 });
+      expect(await burned(c.token)).toBe(true);
+    });
+  }
+
+  it("scoped-key link works for a new user in no group or in an API_GROUPS group", async () => {
+    const c = await setup();
+    await addMember(await seedGroup("filer2"), c.uid);
+    expect((await get(`/lc/${c.token}`)).status).toBe(200);
+    expect((await post(`/lc/${c.token}`)).status).toBe(303);
+  });
+}

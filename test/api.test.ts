@@ -139,6 +139,8 @@ it("creates one-time access tokens that work at /lc", async () => {
   const { token } = (await res.json()) as { token: string };
   expect(await env.DB.prepare("SELECT user_id FROM login_links WHERE token_hash = ?1").bind(await sha256(token)).first()).toEqual({ user_id: uid });
   expect((await SELF.fetch(`${O}/lc/${token}`)).status).toBe(200);
+  // Minted by a scoped key: tied to that key.
+  expect((await env.DB.prepare("SELECT api_key_hash AS h FROM login_links WHERE token_hash = ?1").bind(await sha256(token)).first<any>()).h).toBe(await sha256(key));
 });
 
 it("validates ttl and user id", async () => {

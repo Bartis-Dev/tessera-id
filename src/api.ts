@@ -1,13 +1,12 @@
 import { GROUP } from "./admin";
 import type { Env } from "./env";
-import { createLoginLink, MAX_LINK_TTL } from "./links";
+import { apiGroups, createLoginLink, MAX_LINK_TTL, scopedLinkBlock } from "./links";
 import { clientRoutes } from "./api-clients";
 import { json, newId, now, readJson, sha256 } from "./util";
 
 export type Role = "scoped" | "admin";
 export type Handler = (req: Request, env: Env, m: RegExpMatchArray, role: Role) => Promise<Response>;
 
-const apiGroups = (env: Env) => new Set(env.API_GROUPS.split(",").map((g) => g.trim()).filter(Boolean));
 export const err = (message: string, status: number) => json({ error: message }, status);
 export const USERNAME = /^[A-Za-z0-9_.@-]{1,64}$/;
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -277,21 +276,16 @@ async function accessToken(req: Request, env: Env, m: RegExpMatchArray, role: Ro
   const b = await body(req);
   const ttl = parseTtl(b.ttl);
   if (ttl === null || ttl < 1 || ttl > MAX_LINK_TTL) return err(`ttl must be 1 to ${MAX_LINK_TTL} seconds or a duration like "15m"`, 400);
-  const u = await env.DB.prepare("SELECT is_admin, disabled_at FROM users WHERE id = ?1").bind(m[1]).first<{ is_admin: number; disabled_at: number | null }>();
+  const u = await env.DB.prepare("SELECT disabled_at FROM users WHERE id = ?1").bind(m[1]).first<{ disabled_at: number | null }>();
   if (!u) return err("User not found", 404);
-  if (!isAdmin(role)) {
-    // A leaked scoped key must not become an admin session: the link session could register its own passkey.
-    if (u.is_admin) return err("cannot create links for admin users", 403);
-  }
   if (u.disabled_at !== null) return err("user is disabled", 400);
   if (!isAdmin(role)) {
-    // Links are only for invites: a user with a passkey or outside the API-managed groups could be taken over.
-    const { results: gs } = await env.DB.prepare("SELECT g.name FROM group_members gm JOIN groups g ON g.id = gm.group_id WHERE gm.user_id = ?1").bind(m[1]).all<{ name: string }>();
-    const creds = (await env.DB.prepare("SELECT COUNT(*) AS n FROM credentials WHERE user_id = ?1").bind(m[1]).first<{ n: number }>())!.n;
-    const allowed = apiGroups(env);
-    if (creds > 0 || !gs.every((g) => allowed.has(g.name))) return err("links only for new users of API-managed groups", 403);
+    // A leaked scoped key must not take over an admin or an existing account; the same rule is re-checked when the link is used.
+    const block = await scopedLinkBlock(env, m[1]);
+    if (block === "admin") return err("cannot create links for admin users", 403);
+    if (block) return err("links only for new users of API-managed groups", 403);
   }
-  return json({ token: await createLoginLink(env, m[1], ttl) }, 201);
+  return json({ token: await createLoginLink(env, m[1], ttl, isAdmin(role) ? null : await sha256(req.headers.get("x-api-key")!)) }, 201);
 }
 
 // Third element: minimum role. Scoped keys get 403 on admin rows.

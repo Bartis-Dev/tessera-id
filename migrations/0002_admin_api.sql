@@ -14,3 +14,6 @@ ALTER TABLE clients ADD COLUMN is_group_restricted INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE clients ADD COLUMN launch_url TEXT;
 -- Keeps today's behaviour: a client with allowed groups stays restricted.
 UPDATE clients SET is_group_restricted = 1 WHERE id IN (SELECT client_id FROM client_groups);
+
+-- Links minted by a scoped API key carry that key's hash so consume can re-check the key's limits.
+ALTER TABLE login_links ADD COLUMN api_key_hash TEXT;
