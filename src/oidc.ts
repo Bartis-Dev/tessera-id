@@ -11,10 +11,10 @@ const MAX_PARAM = 512;
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER_RE = /^[A-Za-z0-9\-._~]{43,128}$/;
 
-// No client_groups rows means every user may use the client.
+// A restricted client without allowed groups admits nobody (fails closed when its last group is deleted).
 export async function userAllowedForClient(env: Env, clientId: string, userId: string): Promise<boolean> {
   const row = await env.DB.prepare(
-    `SELECT NOT EXISTS (SELECT 1 FROM client_groups WHERE client_id = ?1)
+    `SELECT NOT EXISTS (SELECT 1 FROM clients WHERE id = ?1 AND is_group_restricted = 1)
          OR EXISTS (SELECT 1 FROM client_groups cg JOIN group_members gm ON gm.group_id = cg.group_id
                     WHERE cg.client_id = ?1 AND gm.user_id = ?2) AS ok`,
   ).bind(clientId, userId).first<{ ok: number }>();
@@ -26,10 +26,10 @@ export function buildClaims(user: User, groups: string[], scope: string): Record
   const c: Record<string, unknown> = { sub: user.id };
   if (s.includes("email") && user.email) {
     c.email = user.email;
-    c.email_verified = true;
+    c.email_verified = user.email_verified === 1;
   }
   if (s.includes("profile")) {
-    const name = `${user.first_name} ${user.last_name ?? ""}`.trim();
+    const name = user.display_name || `${user.first_name} ${user.last_name ?? ""}`.trim();
     if (name) c.name = name;
     if (user.first_name) c.given_name = user.first_name;
     if (user.last_name) c.family_name = user.last_name;
@@ -46,7 +46,7 @@ async function groupNames(env: Env, userId: string): Promise<string[]> {
 }
 
 async function activeUser(env: Env, id: string): Promise<User | null> {
-  return env.DB.prepare("SELECT id, username, email, first_name, last_name, is_admin, disabled_at FROM users WHERE id = ?1 AND disabled_at IS NULL")
+  return env.DB.prepare("SELECT id, username, email, first_name, last_name, display_name, email_verified, locale, is_admin, disabled_at FROM users WHERE id = ?1 AND disabled_at IS NULL")
     .bind(id).first<User>();
 }
 
@@ -64,7 +64,7 @@ export async function authorizeRoute(req: Request, env: Env): Promise<Response> 
 
   const clientId = q.get("client_id") ?? "";
   const row = clientId
-    ? await env.DB.prepare("SELECT redirect_uris FROM clients WHERE id = ?1").bind(clientId).first<{ redirect_uris: string }>()
+    ? await env.DB.prepare("SELECT redirect_uris, is_public, pkce_required FROM clients WHERE id = ?1").bind(clientId).first<{ redirect_uris: string; is_public: number; pkce_required: number }>()
     : null;
   if (!row) return errorPage("Invalid request: unknown application.", 400);
   const uris = JSON.parse(row.redirect_uris) as string[];
@@ -82,9 +82,15 @@ export async function authorizeRoute(req: Request, env: Env): Promise<Response> 
   if (q.get("response_type") !== "code") return fail("unsupported_response_type", "response_type must be code");
   const scope = [...new Set((q.get("scope") ?? "").split(" "))].filter((x) => SCOPES.includes(x));
   if (!scope.includes("openid")) return fail("invalid_scope", "scope must include openid");
-  const challenge = q.get("code_challenge");
-  if (!challenge || !CHALLENGE_RE.test(challenge)) return fail("invalid_request", "a valid S256 code_challenge is required");
-  if (q.get("code_challenge_method") !== "S256") return fail("invalid_request", "code_challenge_method must be S256");
+  // Public clients always need PKCE; otherwise it is optional, but if offered it must be valid S256.
+  const rawChallenge = q.get("code_challenge");
+  const needPkce = row.is_public === 1 || row.pkce_required === 1;
+  if (needPkce || rawChallenge !== null || q.has("code_challenge_method")) {
+    if (!rawChallenge || !CHALLENGE_RE.test(rawChallenge)) return fail("invalid_request", "a valid S256 code_challenge is required");
+    if (q.get("code_challenge_method") !== "S256") return fail("invalid_request", "code_challenge_method must be S256");
+  }
+  // '' marks a code issued without PKCE (auth_codes.code_challenge is NOT NULL).
+  const challenge = rawChallenge ?? "";
   const nonce = q.get("nonce") ?? undefined;
   if ((nonce?.length ?? 0) > MAX_PARAM) return fail("invalid_request", "nonce too long");
 
@@ -150,9 +156,12 @@ export async function tokenRoute(req: Request, env: Env): Promise<Response> {
     secret = form.get("client_secret") ?? "";
   }
   const client = clientId
-    ? await env.DB.prepare("SELECT secret_hash FROM clients WHERE id = ?1").bind(clientId).first<{ secret_hash: string }>()
+    ? await env.DB.prepare("SELECT secret_hash, is_public FROM clients WHERE id = ?1").bind(clientId).first<{ secret_hash: string; is_public: number }>()
     : null;
-  if (!client || !secret || !safeEqual(await sha256(secret), client.secret_hash)) return invalidClient();
+  if (!client) return invalidClient();
+  if (client.is_public === 1) {
+    if (secret || (auth && /^basic /i.test(auth))) return invalidClient();
+  } else if (!client.secret_hash || !secret || !safeEqual(await sha256(secret), client.secret_hash)) return invalidClient();
 
   if (form.get("grant_type") !== "authorization_code") return tokenError("unsupported_grant_type");
   const code = form.get("code");
@@ -164,10 +173,15 @@ export async function tokenRoute(req: Request, env: Env): Promise<Response> {
     .bind(await sha256(code)).first<{ client_id: string; user_id: string; redirect_uri: string; code_challenge: string; nonce: string | null; scope: string; auth_time: number; expires_at: number }>();
   const grant = () => tokenError("invalid_grant");
   if (!row || row.expires_at <= now() || row.client_id !== clientId || row.redirect_uri !== redirectUri) return grant();
-  const verifier = form.get("code_verifier") ?? "";
-  if (!VERIFIER_RE.test(verifier)) return grant();
-  const expected = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-  if (!safeEqual(expected, row.code_challenge)) return grant();
+  const verifier = form.get("code_verifier");
+  if (row.code_challenge === "") {
+    // Downgrade protection: a code issued without a challenge never accepts a verifier.
+    if (verifier !== null) return grant();
+  } else {
+    if (verifier === null || !VERIFIER_RE.test(verifier)) return grant();
+    const expected = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    if (!safeEqual(expected, row.code_challenge)) return grant();
+  }
 
   const user = await activeUser(env, row.user_id);
   if (!user || !(await userAllowedForClient(env, clientId, user.id))) return grant();

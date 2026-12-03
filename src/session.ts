@@ -8,6 +8,9 @@ export type User = {
   email: string | null;
   first_name: string;
   last_name: string | null;
+  display_name: string;
+  email_verified: number;
+  locale: string | null;
   is_admin: number;
   disabled_at: number | null;
 };
@@ -39,7 +42,7 @@ export async function getSession(env: Env, req: Request) {
   const token = cookieValue(req);
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT s.id_hash, s.passkey_at, s.created_at, u.id, u.username, u.email, u.first_name, u.last_name, u.is_admin, u.disabled_at
+    `SELECT s.id_hash, s.passkey_at, s.created_at, u.id, u.username, u.email, u.first_name, u.last_name, u.display_name, u.email_verified, u.locale, u.is_admin, u.disabled_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id_hash = ?1 AND s.expires_at > ?2 AND u.disabled_at IS NULL`,
   ).bind(await sha256(token), now()).first<Record<string, any>>();

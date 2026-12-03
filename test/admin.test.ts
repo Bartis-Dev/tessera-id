@@ -1,6 +1,7 @@
 import { env as rawEnv, SELF } from "cloudflare:test";
 import { beforeEach, expect, it } from "vitest";
 import type { Env } from "../src/env";
+import { userAllowedForClient } from "../src/oidc";
 import { createSession } from "../src/session";
 import { now, sha256 } from "../src/util";
 import { addMember, seedGroup, seedUser, signedInCookie } from "./fixtures";
@@ -173,18 +174,30 @@ it("membership replace from the user page and the group page; group delete casca
   await post(`/admin/groups/${g2}/members`, {});
   expect(await count("SELECT COUNT(*) AS n FROM group_members")).toBe(0);
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO clients (id, name, secret_hash, redirect_uris, created_at) VALUES ('cc', 'c', 'h', '[]', 0)"),
+    env.DB.prepare("INSERT INTO clients (id, name, secret_hash, redirect_uris, created_at, is_group_restricted) VALUES ('cc', 'c', 'h', '[]', 0, 1)"),
     env.DB.prepare("INSERT INTO client_groups (client_id, group_id) VALUES ('cc', ?1)").bind(g1),
   ]);
+  await addMember(g1, u1);
+  expect(await userAllowedForClient(env, "cc", u1)).toBe(true);
   expect((await post(`/admin/groups/${g1}/delete`, {})).status).toBe(400);
-  const refused = await post(`/admin/groups/${g1}/delete`, { confirm: "1" });
-  expect(refused.status).toBe(409);
-  expect(await refused.text()).toContain("This group still restricts applications: c. Remove it from those applications first.");
-  expect(await count("SELECT COUNT(*) AS n FROM client_groups")).toBe(1);
-  expect(await count("SELECT COUNT(*) AS n FROM groups WHERE id = ?1", g1)).toBe(1);
-  await env.DB.prepare("DELETE FROM client_groups").run();
   expect((await post(`/admin/groups/${g1}/delete`, { confirm: "1" })).status).toBe(303);
   expect(await count("SELECT COUNT(*) AS n FROM groups WHERE id = ?1", g1)).toBe(0);
+  // The client stays restricted: a former member is denied.
+  expect(await count("SELECT COUNT(*) AS n FROM clients WHERE id = 'cc' AND is_group_restricted = 1")).toBe(1);
+  expect(await userAllowedForClient(env, "cc", u1)).toBe(false);
+  expect(await (await get("/admin/clients")).text()).toContain("Nobody");
+});
+
+it("group friendly_name: set on create, follows rename only while equal to the name", async () => {
+  await post("/admin/groups", { name: "alpha" });
+  const id = (await env.DB.prepare("SELECT id FROM groups WHERE name = 'alpha'").first<{ id: string }>())!.id;
+  const fn = async () => (await env.DB.prepare("SELECT friendly_name AS f FROM groups WHERE id = ?1").bind(id).first<{ f: string }>())!.f;
+  expect(await fn()).toBe("alpha");
+  await post(`/admin/groups/${id}/rename`, { name: "beta" });
+  expect(await fn()).toBe("beta");
+  await env.DB.prepare("UPDATE groups SET friendly_name = 'Custom' WHERE id = ?1").bind(id).run();
+  await post(`/admin/groups/${id}/rename`, { name: "gamma" });
+  expect(await fn()).toBe("Custom");
 });
 
 it("login link: shown once on the POST, valid TTLs only, works", async () => {
@@ -305,4 +318,47 @@ it("admin deleting a passkey signs the user out everywhere", async () => {
   expect((await post(`/admin/users/${u}/passkeys/c1/delete`, { confirm: "1" })).status).toBe(303);
   expect(await count("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?1", u)).toBe(0);
   expect(await count("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?1", admin)).toBe(1);
+});
+
+it("api key role: default scoped, admin on request, invalid refused, list shows it", async () => {
+  await post("/admin/api-keys", { name: "a" });
+  await post("/admin/api-keys", { name: "b", role: "admin" });
+  expect((await post("/admin/api-keys", { name: "c", role: "root" })).status).toBe(400);
+  const rows = (await env.DB.prepare("SELECT name, role FROM api_keys ORDER BY name").all()).results;
+  expect(rows).toEqual([{ name: "a", role: "scoped" }, { name: "b", role: "admin" }]);
+  const t = await (await get("/admin/api-keys")).text();
+  expect(t).toContain('<td data-label="Role">Admin</td>');
+  expect(t).toContain('<td data-label="Role">Scoped</td>');
+});
+
+it("client form: public client gets no secret, rotate refused, logout URIs and flags saved, public clears secret", async () => {
+  const r = await post("/admin/clients", { name: "Spa", redirect_uris: "https://a.test/cb", logout_redirect_uris: "https://a.test/out", is_public: "1", pkce_required: "1" });
+  expect(r.status).toBe(200);
+  expect(SECRET.exec(await r.text())).toBeNull();
+  const row = (await env.DB.prepare("SELECT id, secret_hash, is_public, pkce_required, is_group_restricted, logout_redirect_uris FROM clients").first<any>())!;
+  expect(row).toMatchObject({ secret_hash: "", is_public: 1, pkce_required: 1, is_group_restricted: 0 });
+  expect(JSON.parse(row.logout_redirect_uris)).toEqual(["https://a.test/out"]);
+  const rot = await post(`/admin/clients/${row.id}/rotate`, { confirm: "1" });
+  expect(rot.status).toBe(400);
+  expect(await rot.text()).toContain("public client");
+  // Unchecked boxes mean off; a confidential client switched to public loses its secret.
+  const c2 = (await post("/admin/clients", { name: "Conf", redirect_uris: "https://b.test/cb" }));
+  expect(SECRET.exec(await c2.text())).not.toBeNull();
+  const id2 = (await env.DB.prepare("SELECT id FROM clients WHERE name = 'Conf'").first<{ id: string }>())!.id;
+  expect(await count("SELECT COUNT(*) AS n FROM clients WHERE id = ?1 AND pkce_required = 0 AND secret_hash != ''", id2)).toBe(1);
+  await post(`/admin/clients/${id2}/edit`, { name: "Conf", redirect_uris: "https://b.test/cb", is_public: "1", pkce_required: "1" });
+  expect(await count("SELECT COUNT(*) AS n FROM clients WHERE id = ?1 AND is_public = 1 AND secret_hash = ''", id2)).toBe(1);
+  expect((await post("/admin/clients", { name: "Bad", redirect_uris: "https://b.test/cb", logout_redirect_uris: "http://evil.com" })).status).toBe(400);
+});
+
+it("saving groups sets is_group_restricted from the selection", async () => {
+  const g = await seedGroup("team");
+  await post("/admin/clients", { name: "App", redirect_uris: "https://a.test/cb", g });
+  const id = (await env.DB.prepare("SELECT id FROM clients").first<{ id: string }>())!.id;
+  const restricted = () => count("SELECT is_group_restricted AS n FROM clients WHERE id = ?1", id);
+  expect(await restricted()).toBe(1);
+  await post(`/admin/clients/${id}/edit`, { name: "App", redirect_uris: "https://a.test/cb", pkce_required: "1" });
+  expect(await restricted()).toBe(0);
+  await post(`/admin/clients/${id}/edit`, { name: "App", redirect_uris: "https://a.test/cb", pkce_required: "1", g: ["bogus"] });
+  expect(await restricted()).toBe(0);
 });

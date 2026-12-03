@@ -169,6 +169,67 @@ describe("authorize", () => {
   });
 });
 
+describe("access rule, PKCE and public clients", () => {
+  it("restricted without groups denies; unrestricted allows", async () => {
+    const a = await setup({ member: false });
+    await env.DB.prepare("UPDATE clients SET is_group_restricted = 1").run();
+    expect((await authorize(a.client, a.cookie)).status).toBe(403);
+    await env.DB.prepare("UPDATE clients SET is_group_restricted = 0").run();
+    expect((await authorize(a.client, a.cookie)).status).toBe(302);
+  });
+
+  it("pkce-optional client works without PKCE and rejects a verifier on a challenge-less code", async () => {
+    const { userId } = await setup();
+    const cookie = await signedInCookie(userId);
+    const client = await seedClient({ redirectUris: [CB], pkceRequired: false });
+    const noPkce = { code_challenge: null, code_challenge_method: null };
+    const code = codeOf(await authorize(client, cookie, noPkce));
+    expect((await token(client, code, { code_verifier: verifier })).status).toBe(400);
+    const code2 = codeOf(await authorize(client, cookie, noPkce));
+    const ok = await SELF.fetch(`${I}/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Basic " + btoa(`${client.id}:${client.secret}`) },
+      body: new URLSearchParams({ grant_type: "authorization_code", code: code2, redirect_uri: CB }),
+    });
+    expect(ok.status).toBe(200);
+    // A challenge, when sent, is still validated and enforced.
+    expect(new URL((await authorize(client, cookie, { code_challenge: "short" })).headers.get("location")!).searchParams.get("error")).toBe("invalid_request");
+    const code3 = codeOf(await authorize(client, cookie));
+    expect((await token(client, code3, { code_verifier: "w".repeat(43) })).status).toBe(400);
+  });
+
+  it("pkce_required client rejects a missing challenge", async () => {
+    const { client, cookie } = await setup();
+    const sp = new URL((await authorize(client, cookie, { code_challenge: null, code_challenge_method: null })).headers.get("location")!).searchParams;
+    expect(sp.get("error")).toBe("invalid_request");
+  });
+
+  it("public client: token with client_id only; with a secret it is rejected; PKCE stays mandatory", async () => {
+    const { userId } = await setup();
+    const cookie = await signedInCookie(userId);
+    const client = await seedClient({ redirectUris: [CB], isPublic: true, pkceRequired: false });
+    const sp = new URL((await authorize(client, cookie, { code_challenge: null, code_challenge_method: null })).headers.get("location")!).searchParams;
+    expect(sp.get("error")).toBe("invalid_request");
+    const pub = (code: string, extra: Record<string, string> = {}, headers: Record<string, string> = {}) =>
+      SELF.fetch(`${I}/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+        body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: CB, code_verifier: verifier, client_id: client.id, ...extra }),
+      });
+    expect((await pub(codeOf(await authorize(client, cookie)))).status).toBe(200);
+    expect((await pub(codeOf(await authorize(client, cookie)), { client_secret: "anything" })).status).toBe(401);
+    expect((await pub(codeOf(await authorize(client, cookie)), {}, { authorization: "Basic " + btoa(`${client.id}:x`) })).status).toBe(401);
+  });
+
+  it("confidential client with an empty secret_hash is always invalid_client", async () => {
+    const { userId } = await setup();
+    const client = await seedClient({ redirectUris: [CB], emptySecret: true });
+    const code = codeOf(await authorize(client, await signedInCookie(userId)));
+    expect((await token(client, code)).status).toBe(401);
+    expect((await token({ id: client.id, secret: "" }, code, {}, false)).status).toBe(401);
+  });
+});
+
 describe("token", () => {
   it("code reuse: second redemption is invalid_grant", async () => {
     const { client, cookie } = await setup();
@@ -271,5 +332,16 @@ describe("userinfo", () => {
     const r = await ui();
     expect(r.status).toBe(401);
     expect(r.headers.get("www-authenticate")).toContain("invalid_token");
+  });
+});
+
+describe("claims", () => {
+  it("uses display_name and the stored email_verified flag", async () => {
+    const userId = await seedUser({ username: "dn", email: "d@x.test", first_name: "Dee", last_name: "N" });
+    await env.DB.prepare("UPDATE users SET display_name = 'Dee the Great', email_verified = 0 WHERE id = ?1").bind(userId).run();
+    const client = await seedClient({ redirectUris: [CB] });
+    const body = await (await token(client, codeOf(await authorize(client, await signedInCookie(userId))))).json<any>();
+    const { payload } = await jwtVerify(body.id_token, createLocalJWKSet(await jwks(env)));
+    expect(payload).toMatchObject({ name: "Dee the Great", email_verified: false, given_name: "Dee" });
   });
 });

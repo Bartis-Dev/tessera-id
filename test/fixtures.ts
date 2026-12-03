@@ -14,7 +14,7 @@ export async function seedUser(o: { username: string; email?: string; first_name
 
 export async function seedGroup(name: string): Promise<string> {
   const id = newId();
-  await env.DB.prepare("INSERT INTO groups (id, name, created_at) VALUES (?1, ?2, ?3)").bind(id, name, now()).run();
+  await env.DB.prepare("INSERT INTO groups (id, name, friendly_name, created_at) VALUES (?1, ?2, ?2, ?3)").bind(id, name, now()).run();
   return id;
 }
 
@@ -22,12 +22,15 @@ export const addMember = async (groupId: string, userId: string): Promise<void> 
   await env.DB.prepare("INSERT INTO group_members (group_id, user_id) VALUES (?1, ?2)").bind(groupId, userId).run();
 };
 
-export async function seedClient(o: { redirectUris: string[]; groups?: string[] }): Promise<{ id: string; secret: string }> {
+export async function seedClient(o: {
+  redirectUris: string[]; groups?: string[]; restricted?: boolean; isPublic?: boolean; pkceRequired?: boolean; emptySecret?: boolean;
+}): Promise<{ id: string; secret: string }> {
   const id = newId();
   const secret = randomToken();
+  const restricted = o.restricted ?? (o.groups?.length ?? 0) > 0;
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO clients (id, name, secret_hash, redirect_uris, created_at) VALUES (?1, ?1, ?2, ?3, ?4)")
-      .bind(id, await sha256(secret), JSON.stringify(o.redirectUris), now()),
+    env.DB.prepare("INSERT INTO clients (id, name, secret_hash, redirect_uris, created_at, is_group_restricted, is_public, pkce_required) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+      .bind(id, o.isPublic || o.emptySecret ? "" : await sha256(secret), JSON.stringify(o.redirectUris), now(), restricted ? 1 : 0, o.isPublic ? 1 : 0, o.pkceRequired === false ? 0 : 1),
     ...(o.groups ?? []).map((g) => env.DB.prepare("INSERT INTO client_groups (client_id, group_id) VALUES (?1, ?2)").bind(id, g)),
   ]);
   return { id, secret };
@@ -36,8 +39,8 @@ export async function seedClient(o: { redirectUris: string[]; groups?: string[] 
 // Cookie header value (name=value only) for a passkey-fresh session.
 export const signedInCookie = async (userId: string): Promise<string> => (await createSession(env, userId, true)).split(";")[0];
 
-export async function seedApiKey(name = "test"): Promise<string> {
+export async function seedApiKey(name = "test", role: "scoped" | "admin" = "scoped"): Promise<string> {
   const key = randomToken();
-  await env.DB.prepare("INSERT INTO api_keys (key_hash, name, created_at) VALUES (?1, ?2, ?3)").bind(await sha256(key), name, now()).run();
+  await env.DB.prepare("INSERT INTO api_keys (key_hash, name, created_at, role) VALUES (?1, ?2, ?3, ?4)").bind(await sha256(key), name, now(), role).run();
   return key;
 }
