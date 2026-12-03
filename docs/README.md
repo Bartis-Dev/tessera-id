@@ -2,7 +2,7 @@
 
 A small passkey-only OpenID Connect provider for `id.bartis.dev`, running as one Cloudflare Worker with D1. It replaces Pocket ID so that sign-in for LabExtend and filer2 does not depend on a single server. Design and decisions: [superpowers/specs/2026-12-02-idp-design.md](superpowers/specs/2026-12-02-idp-design.md).
 
-Scope in one line: authorization code flow with mandatory PKCE (S256) for confidential clients, WebAuthn passkeys, users, groups, clients restricted to groups, single-use login links, and the subset of the Pocket ID admin API that filer2 calls. Everything else is intentionally missing (passwords, refresh tokens, consent, dynamic registration).
+Scope in one line: authorization code flow with PKCE (S256; required per client by default, always for public clients), RP-initiated logout, WebAuthn passkeys, users, groups, clients restricted to groups, single-use login links, and the Pocket ID admin API subset that the Pocket ID Terraform provider and filer2 use (spec: [superpowers/plans/2026-12-03-admin-api.md](superpowers/plans/2026-12-03-admin-api.md)). Everything else is intentionally missing (passwords, refresh tokens, consent, dynamic registration).
 
 ## Architecture
 
@@ -15,11 +15,12 @@ Scope in one line: authorization code flow with mandatory PKCE (S256) for confid
 |---|---|
 | `GET /.well-known/openid-configuration`, `GET /.well-known/jwks.json` | Discovery and signing keys |
 | `GET /authorize`, `POST /token`, `GET\|POST /userinfo` | OIDC |
+| `GET\|POST /end-session` | RP-initiated logout (`post_logout_redirect_uri` must be a registered logout URI) |
 | `GET /signin`, `POST /webauthn/login/{options,verify}` | Passkey sign-in |
 | `GET /account`, `POST /webauthn/register/{options,verify}`, `POST /account/passkeys/{id}/{rename,delete}`, `POST /signout` | Own passkeys |
 | `GET\|POST /lc/{token}` | Login link: GET confirms, POST consumes (scanners cannot burn it) |
 | `/admin/...` | Admin UI (needs a passkey sign-in no older than 15 min) |
-| `/api/...` | Pocket ID compatible subset for filer2, header `X-API-KEY` |
+| `/api/...` | Pocket ID compatible admin API, header `X-API-KEY` (users, user-groups, oidc/clients) |
 
 ## Local development and tests
 
@@ -36,13 +37,20 @@ npm run e2e           # manual, needs Go and a local Chrome
 1. `e2e/e2e_test.go`: `go-oidc` + `oauth2` (PKCE, nonce, `groups`, `email`, `name`, single-use code) and filer2's `pocketid` client against `/api`.
 2. `e2e/browser.mjs`: Chrome with a CDP virtual authenticator registers a passkey from a login link, signs out, signs in with the passkey and runs `/authorize`. Screenshots go to `e2e/screenshots/` (gitignored).
 
+Terraform smoke (manual): `e2e/terraform/main.tf` uses the real provider `Trozz/pocketid` 2.5.0. Start `wrangler dev --port 8788` on a seeded local D1 with an `admin` API key (`api_keys.role = 'admin'`), then `TF_VAR_key=<key> terraform apply`, change something, `apply` again, `plan -detailed-exitcode` must exit 0, then `destroy`. Last run 2026-12-03: all green.
+
 It writes a throwaway `.dev.vars` (test key) and removes it afterwards. CI does not run e2e.
 
 ## Configuration
 
 Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_ID` (`id.bartis.dev`), `RP_NAME`, and `API_GROUPS` (comma-separated group names that API keys may manage, prod: `filer2`).
 
-What API keys can and cannot do: they can read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account or reach LabExtend's groups). Everything else needs the admin UI.
+API keys have a role, chosen when the key is created in the admin UI:
+
+- `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that have no passkey and belong solely to `API_GROUPS` groups (so a leaked key cannot take over an existing account or reach LabExtend's groups). Every other API route answers 403.
+- `admin` (Terraform): the full admin API, equivalent to an admin account (it can create admins and sign-in links for anyone). Treat it like the owner's passkey: keep it in the password manager or the Terraform backend's secret store only.
+
+Not implemented on purpose: `/api/version/current` (so the provider uses the legacy single-secret endpoint), custom claims, logos, application configuration, SCIM, LDAP. `requiresReauthentication`, PAR and federated client credentials are rejected with 400.
 
 Secrets (Worker secrets, never in git):
 
