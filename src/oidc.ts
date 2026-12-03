@@ -156,7 +156,7 @@ export async function tokenRoute(req: Request, env: Env): Promise<Response> {
     secret = form.get("client_secret") ?? "";
   }
   const client = clientId
-    ? await env.DB.prepare("SELECT secret_hash, is_public FROM clients WHERE id = ?1").bind(clientId).first<{ secret_hash: string; is_public: number }>()
+    ? await env.DB.prepare("SELECT secret_hash, is_public, pkce_required FROM clients WHERE id = ?1").bind(clientId).first<{ secret_hash: string; is_public: number; pkce_required: number }>()
     : null;
   if (!client) return invalidClient();
   if (client.is_public === 1) {
@@ -177,6 +177,8 @@ export async function tokenRoute(req: Request, env: Env): Promise<Response> {
   if (row.code_challenge === "") {
     // Downgrade protection: a code issued without a challenge never accepts a verifier.
     if (verifier !== null) return grant();
+    // The client may have become public or PKCE-required after the code was issued.
+    if (client.is_public === 1 || client.pkce_required === 1) return grant();
   } else {
     if (verifier === null || !VERIFIER_RE.test(verifier)) return grant();
     const expected = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));

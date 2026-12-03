@@ -198,6 +198,33 @@ describe("access rule, PKCE and public clients", () => {
     expect((await token(client, code3, { code_verifier: "w".repeat(43) })).status).toBe(400);
   });
 
+  it("an outstanding challenge-less code is rejected once the client became public or pkce_required", async () => {
+    const { userId } = await setup();
+    const cookie = await signedInCookie(userId);
+    const client = await seedClient({ redirectUris: [CB], pkceRequired: false });
+    const noPkce = { code_challenge: null, code_challenge_method: null };
+    const redeem = (code: string) => SELF.fetch(`${I}/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Basic " + btoa(`${client.id}:${client.secret}`) },
+      body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: CB }),
+    });
+    const code = codeOf(await authorize(client, cookie, noPkce));
+    await env.DB.prepare("UPDATE clients SET pkce_required = 1 WHERE id = ?1").bind(client.id).run();
+    const r = await redeem(code);
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as any).error).toBe("invalid_grant");
+    await env.DB.prepare("UPDATE clients SET pkce_required = 0 WHERE id = ?1").bind(client.id).run();
+    const code2 = codeOf(await authorize(client, cookie, noPkce));
+    await env.DB.prepare("UPDATE clients SET is_public = 1, pkce_required = 0, secret_hash = '' WHERE id = ?1").bind(client.id).run();
+    const pub = await SELF.fetch(`${I}/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "authorization_code", code: code2, redirect_uri: CB, client_id: client.id }),
+    });
+    expect(pub.status).toBe(400);
+    expect(((await pub.json()) as any).error).toBe("invalid_grant");
+  });
+
   it("pkce_required client rejects a missing challenge", async () => {
     const { client, cookie } = await setup();
     const sp = new URL((await authorize(client, cookie, { code_challenge: null, code_challenge_method: null })).headers.get("location")!).searchParams;
