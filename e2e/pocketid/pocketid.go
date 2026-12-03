@@ -1,4 +1,4 @@
-// Copied from filer2/internal/pocketid/pocketid.go (filer2) to exercise the Pocket ID compatible /api; package path adjusted for this module.
+// Copied from filer2's internal/pocketid/pocketid.go to exercise the Pocket ID compatible /api; package path adjusted for this module.
 // Package pocketid is a small client for the Pocket ID admin API (v2.x):
 // users, the access group and one-time login links.
 package pocketid

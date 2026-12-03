@@ -98,4 +98,4 @@ The Terraform smoke test lives in `e2e/terraform/`. Architecture, routes, config
 
 ## License
 
-Not yet published under an open-source license. The bundled fonts (Hanken Grotesk, JetBrains Mono) are under the SIL Open Font License, see `public/fonts/`.
+[MIT](LICENSE): free to use, change and share for any purpose, commercial or not. The bundled fonts (Hanken Grotesk, JetBrains Mono) are under the SIL Open Font License, see `public/fonts/`.
