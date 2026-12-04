@@ -59,7 +59,7 @@ npx wrangler login
 npx wrangler d1 create tessera            # put the database_id into wrangler.jsonc
 ```
 
-Edit `wrangler.jsonc`: set the route to your domain (for example `id.example.com`), and `ISSUER`, `ORIGIN`, `RP_ID` and `RP_NAME` to match. Remove the `env.staging` block if you do not want a staging instance. Then:
+Edit `wrangler.jsonc`: set the route to your domain (for example `id.example.com`), and `ISSUER`, `ORIGIN`, `RP_ID` and `RP_NAME` to match. `RP_NAME` is the name shown everywhere: page titles, the top bar, the sign-in page and the OS passkey dialog (default "Tessera ID"). Remove the `env.staging` block if you do not want a staging instance. Then:
 
 ```sh
 npx wrangler d1 migrations apply tessera --remote
@@ -68,14 +68,16 @@ node -e 'import("jose").then(async j=>{const {privateKey}=await j.generateKeyPai
 npx wrangler deploy
 ```
 
-Create the first admin and a sign-in link for it:
+Create the first admin in the browser, no SQL needed:
 
 ```sh
-npx wrangler d1 execute tessera --remote --command "INSERT INTO users (id, username, email, first_name, last_name, is_admin, created_at, updated_at) VALUES (lower(hex(randomblob(16))), 'admin', 'you@example.com', 'Your', 'Name', 1, unixepoch(), unixepoch())"
-node scripts/login-link.mjs admin --remote --base https://id.example.com
+node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"   # generate a token
+npx wrangler secret put SETUP_TOKEN                                               # paste it
 ```
 
-Open the link, add a passkey, and you are in. Everything else (users, groups, clients, API keys) is done in the admin UI at `/admin` or through the API. Keep a copy of the signing key in your password manager; the operations runbook in [docs/README.md](docs/README.md) covers key rotation, backups, recovery and importing from Pocket ID.
+Open `https://id.example.com/setup`, enter the token and a username, then add a passkey on the page you land on. Optionally remove the token afterwards with `npx wrangler secret delete SETUP_TOKEN` (`/setup` answers 404 anyway once a user exists).
+
+Everything else (users, groups, clients, API keys) is done in the admin UI at `/admin` or through the API. Keep a copy of the signing key in your password manager; the operations runbook in [docs/README.md](docs/README.md) covers key rotation, backups, recovery and importing from Pocket ID.
 
 ### Connecting an app
 

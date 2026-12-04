@@ -4,6 +4,7 @@ import { adminRoutes } from "./admin";
 import { apiRoutes } from "./api";
 import { logoutRoutes } from "./logout";
 import { linkRoutes } from "./links";
+import { setupRoutes } from "./setup";
 import { now } from "./util";
 import { errorPage, pageRoutes, setInstanceHost, setInstanceName } from "./pages";
 import { authorizeRoute, tokenRoute, userinfoRoute } from "./oidc";
@@ -24,6 +25,7 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/webauthn\/register\/options$/, registerOptionsRoute],
   ["POST", /^\/webauthn\/register\/verify$/, registerVerifyRoute],
   ...linkRoutes,
+  ...setupRoutes,
   ...adminRoutes,
   ...apiRoutes,
   ...logoutRoutes,

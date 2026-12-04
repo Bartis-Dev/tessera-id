@@ -5,6 +5,7 @@ export interface Env {
   ORIGIN: string;
   RP_ID: string;
   RP_NAME: string;
+  SETUP_TOKEN?: string;
   API_GROUPS: string;
   SIGNING_KEY: string;
   SIGNING_KEY_NEXT?: string;

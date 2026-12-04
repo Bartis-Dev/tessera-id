@@ -19,6 +19,7 @@ Scope in one line: authorization code flow with PKCE (S256; required per client 
 | `GET /signin`, `POST /webauthn/login/{options,verify}` | Passkey sign-in |
 | `GET /account`, `POST /webauthn/register/{options,verify}`, `POST /account/passkeys/{id}/{rename,delete}`, `POST /signout` | Own passkeys |
 | `GET\|POST /lc/{token}` | Login link: GET confirms, POST consumes (scanners cannot burn it) |
+| `GET\|POST /setup` | First-admin setup (only while no user exists, needs `SETUP_TOKEN`; 404 afterwards) |
 | `/admin/...` | Admin UI (needs a passkey sign-in no older than 15 min) |
 | `/api/...` | Pocket ID compatible admin API, header `X-API-KEY` (users, user-groups, oidc/clients) |
 
@@ -43,7 +44,7 @@ It writes a throwaway `.dev.vars` (test key) and removes it afterwards. CI does 
 
 ## Configuration
 
-Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_ID` (`id.bartis.dev`), `RP_NAME`, and `API_GROUPS` (comma-separated group names that API keys may manage, prod: `filer2`).
+Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_ID` (`id.bartis.dev`), `RP_NAME` (the instance name shown in page titles, the top bar, the sign-in page and the OS passkey dialog; empty falls back to "Tessera ID", and exactly "Tessera ID" keeps the badge logo type), and `API_GROUPS` (comma-separated group names that API keys may manage, prod: `filer2`).
 
 API keys have a role, chosen when the key is created in the admin UI:
 
@@ -54,6 +55,7 @@ Not implemented on purpose: `/api/version/current` (so the provider uses the leg
 
 Secrets (Worker secrets, never in git):
 
+- `SETUP_TOKEN` (optional): enables `/setup` for creating the first admin from the browser while the users table is empty. Delete it after setup if you like; setup is closed anyway once a user exists.
 - `SIGNING_KEY`: RSA-2048 private JWK with a `kid`. Generate it to stdout and pipe it straight into the secret (the value never touches the chat or a file):
 
   ```sh
