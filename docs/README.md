@@ -1,6 +1,6 @@
 # Tessera ID
 
-A small passkey-only OpenID Connect provider for `id.bartis.dev`, running as one Cloudflare Worker with D1. It replaces Pocket ID so that sign-in for LabExtend and filer2 does not depend on a single server. Design and decisions: [superpowers/specs/2026-12-02-idp-design.md](superpowers/specs/2026-12-02-idp-design.md).
+A small passkey-only OpenID Connect provider for `id.bartis.dev`, running as one Cloudflare Worker with D1. It replaced a single-server Pocket ID so that sign-in no longer depends on one machine. Design and decisions: [superpowers/specs/2026-12-02-idp-design.md](superpowers/specs/2026-12-02-idp-design.md).
 
 Scope in one line: authorization code flow with PKCE (S256; required per client by default, always for public clients), RP-initiated logout, WebAuthn passkeys, users, groups, clients restricted to groups, single-use login links, and the Pocket ID admin API subset that the Pocket ID Terraform provider and filer2 use (spec: [superpowers/plans/2026-12-03-admin-api.md](superpowers/plans/2026-12-03-admin-api.md)). Everything else is intentionally missing (passwords, refresh tokens, consent, dynamic registration).
 
@@ -48,7 +48,7 @@ Vars in `wrangler.jsonc`: `ISSUER` and `ORIGIN` (`https://id.bartis.dev`), `RP_I
 API keys have a role, chosen when the key is created in the admin UI:
 
 - `scoped` (default, filer2): read users and groups, create non-admin users, replace the members of groups listed in `API_GROUPS` only (others: 403), and create login links only for users that were created through a scoped key (`users.created_by_scoped_key`), have no passkey and belong solely to `API_GROUPS` groups (any scoped key, not only the one that created the user, so filer2 keeps working after a key rotation; a leaked key cannot take over an existing account, even a passkey-less one made in the admin UI or whose passkeys were deleted, or reach LabExtend's groups; the rule is re-checked when the link is used, and revoking the key invalidates its links; users it creates always have `email_verified: false`). Residual risk: a leaked scoped key can claim a still-pending invitation before the invitee does and add its own passkey; revoke the key and delete that user if that is suspected. Applying migration 0002 deletes all pending sign-in links and marks every existing user as not created by a scoped key, so invitations that were pending before 0002 must be re-issued from the admin UI. Every other API route answers 403.
-- `admin` (Terraform): the full admin API, equivalent to an admin account (it can create admins and sign-in links for anyone). Treat it like the owner's passkey: keep it in the password manager or the Terraform backend's secret store only. Login links it mints are bound to the key and stop working when the key is revoked; the user page in the admin UI shows the number of open sign-in links and can revoke them.
+- `admin` (Terraform): the full admin API, equivalent to an admin account (it can create admins and sign-in links for anyone). Treat it like the owner's passkey: keep it in a password manager or the Terraform backend's secret store only. Login links it mints are bound to the key and stop working when the key is revoked; the user page in the admin UI shows the number of open sign-in links and can revoke them.
 
 Not implemented on purpose: `/api/version/current` (so the provider uses the legacy single-secret endpoint), custom claims, logos, application configuration, SCIM, LDAP. `requiresReauthentication`, PAR and federated client credentials are rejected with 400.
 
@@ -60,14 +60,14 @@ Secrets (Worker secrets, never in git):
   node -e 'import("jose").then(async j=>{const {privateKey}=await j.generateKeyPair("RS256",{extractable:true,modulusLength:2048});const k=await j.exportJWK(privateKey);k.kid=Date.now().toString(36);k.alg="RS256";k.use="sig";console.log(JSON.stringify(k))})' | npx wrangler secret put SIGNING_KEY
   ```
 
-  Store a copy in the password manager as `signing-key` (staging: `staging-signing-key`), by piping the same command into your password manager CLI instead (or into `bws secret create`), never into a file in the repo.
+  Keep a copy in your password manager or secret store by piping the same command into its CLI instead, never into a file in the repo.
 - `SIGNING_KEY_NEXT` (optional): a second key that is published in the JWKS but not used for signing yet.
 
 Key rotation:
 
 1. Generate a new key (same command, different `kid`) and `wrangler secret put SIGNING_KEY_NEXT`. The JWKS now contains both keys; wait until clients have refreshed their JWKS (go-oidc re-fetches on an unknown `kid`, other clients cache for a while; one hour is the token lifetime, so wait at least that).
 2. Move the new key to `SIGNING_KEY` (`wrangler secret put SIGNING_KEY`), then `wrangler secret delete SIGNING_KEY_NEXT`. Tokens signed with the old key expire within an hour. An `id_token_hint` signed by a removed key is treated as no hint at `/end-session` (confirm page), so RP logouts keep working after rotation.
-3. Update `signing-key` in the password manager.
+3. Update the stored copy in your password manager.
 
 ## Deploy
 
@@ -91,14 +91,13 @@ Staging has its own data, so there is nothing to reset: delete and recreate the 
 
 Production serves `id.bartis.dev` through the custom-domain route in `wrangler.jsonc` (`workers_dev` is off, so there is no other public URL).
 
-## Import, cutover and rollback
+## Migrating from Pocket ID
 
-1. Copy Pocket ID's SQLite file from the volume on the Docker host (v2.19.2 schema; the spike notes in the spec list what was checked).
-2. `node scripts/import-pocketid.mjs pocket-id.db out.sql`, then `npx wrangler d1 execute tessera --remote --env="" --file out.sql` (staging: `npx wrangler d1 execute tessera-staging --remote -e staging --file out.sql`). IDs are kept (so `sub` stays), passkeys keep working (sign counters start at 0). Imported clients get an unusable random secret.
-3. Test on staging (`id-test.bartis.dev`, import into `tessera-staging` first) with a fresh passkey and a test client (passkeys of the real domain do not work there); run the Go flow against it.
-4. Cutover: enable the custom-domain route in `wrangler.jsonc`, `wrangler deploy` (this replaces the DNS-only A record of `id.bartis.dev`). In the admin UI edit the filer2 client and remove the `http://localhost:8080/auth/callback` redirect URI (it is only there for the import/testing phase), and rotate the secret of every imported client, put the new secrets into LabExtend's swarm secret and filer2's config, create a new API key for filer2. Sign in to LabExtend and filer2, run a filer2 invite.
-5. Keep Pocket ID stopped but intact for two weeks.
-6. Rollback: recreate the A record `id.bartis.dev` -> the old server (Traefik), start Pocket ID, restore the old client secrets. Passkeys added after cutover exist only here; those users get a Pocket ID login link. There is no reverse export.
+1. Stop Pocket ID and copy its SQLite file (`pocket-id.db` plus `-wal`) out of its data volume (written against the v2.19.2 schema; the spec lists what was checked).
+2. `node scripts/import-pocketid.mjs pocket-id.db out.sql`, then `npx wrangler d1 execute tessera --remote --env="" --file out.sql`. IDs are kept (so `sub` stays), passkeys keep working when Tessera runs on the same domain as Pocket ID did (the passkey RP ID is the domain; sign counters start at 0). Imported clients get an unusable random secret.
+3. Test on a staging instance first with a fresh passkey and a test client (passkeys of the real domain do not work on another domain).
+4. Cutover: point the domain at the Worker (custom-domain route in `wrangler.jsonc`, `wrangler deploy`; this replaces the old DNS record). In the admin UI remove redirect URIs that were only there for testing, rotate the secret of every imported client and put the new secrets into the apps, create new API keys. Restart the apps: OIDC libraries cache the discovery document at startup and keep calling Pocket ID's old endpoint paths otherwise.
+5. Keep Pocket ID stopped but intact until you are sure. Rollback = point the DNS record back and start Pocket ID again; passkeys added after the cutover exist only in Tessera, there is no reverse export.
 
 ## Recovery: owner lost all passkeys
 

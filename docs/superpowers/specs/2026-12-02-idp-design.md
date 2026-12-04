@@ -160,13 +160,13 @@ it is React, and a React app here would multiply the code for a handful of forms
 
 ### Migration and cutover
 
-1. Copy Pocket ID's SQLite file from the volume on the Docker host; check its real schema
+1. Copy Pocket ID's SQLite file from its data volume; check its real schema
    (v2.19.2) against the import script before running it.
 2. `scripts/import-pocketid`: reads users, user_groups, user_groups_users, webauthn_credentials
    (credential_id, public_key COSE, transport, backup flags), oidc_clients (+ callback URLs,
    allowed groups) and writes SQL for D1. IDs are kept. Pocket ID has no sign counter column, so
    counters start at 0. Client secrets cannot be carried over (stored hashed): new secrets are
-   generated and put into LabExtend's swarm secret and filer2's config; filer2 also gets a new API key.
+   generated and put into the apps' configuration; filer2 also gets a new API key.
 3. Test on a temporary domain with a fresh passkey and a test client (passkeys of the real domain
    do not work there), run the full flow with both Go clients' libraries.
 4. Cutover: point `id.bartis.dev` to the Worker (custom domain), roll out new client secrets,
@@ -190,7 +190,7 @@ it is React, and a React app here would multiply the code for a handful of forms
 - `PublicKey` is go-webauthn's raw COSE key bytes, which is what SimpleWebAuthn stores too.
 - `sub` = `user.ID` unchanged (`backend/internal/oidc/claims_service.go`), so keeping ids keeps subjects.
 - `bartis.dev` is a Cloudflare zone (henry/lucy.ns.cloudflare.com); `id.bartis.dev` is a DNS-only
-  A record to the old server. Cutover = attach the Worker custom domain (replaces the record);
+  A record to the Docker host. Cutover = attach the Worker custom domain (replaces the record);
   rollback = recreate that A record.
 - Prod runs v2.19.2, not main: the first plan task is a read-only spike on a copy of the real
   DB that checks these facts and the RP ID before anything else is built on them.
