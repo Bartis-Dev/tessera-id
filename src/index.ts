@@ -5,7 +5,7 @@ import { apiRoutes } from "./api";
 import { logoutRoutes } from "./logout";
 import { linkRoutes } from "./links";
 import { now } from "./util";
-import { errorPage, pageRoutes, setInstanceHost } from "./pages";
+import { errorPage, pageRoutes, setInstanceHost, setInstanceName } from "./pages";
 import { authorizeRoute, tokenRoute, userinfoRoute } from "./oidc";
 import { loginOptionsRoute, loginVerifyRoute, registerOptionsRoute, registerVerifyRoute } from "./passkeys";
 
@@ -69,6 +69,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     setInstanceHost(env.ISSUER);
+    setInstanceName(env.RP_NAME);
     try {
       return withSecurityHeaders(await route(req, env, ctx));
     } catch (e) {

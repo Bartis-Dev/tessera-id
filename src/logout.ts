@@ -1,7 +1,7 @@
 import { compactVerify, decodeJwt, decodeProtectedHeader, importJWK } from "jose";
 import type { Env } from "./env";
 import { jwks } from "./keys";
-import { errorPage, layout } from "./pages";
+import { errorPage, instance, layout } from "./pages";
 import { destroySession, getSession, sameOrigin } from "./session";
 import { esc, html, noStore, readForm, redirect } from "./util";
 
@@ -38,7 +38,7 @@ const signedOut = (next?: { url: string; name: string }) => {
 
 function confirmPage(p: URLSearchParams): Response {
   const hidden = PARAMS.filter((k) => p.has(k)).map((k) => `<input type="hidden" name="${k}" value="${esc(p.get(k)!)}">`).join("");
-  return noStore(html(layout("Sign out", `<section class="card flush"><div class="card-body"><h1>Sign out of Tessera ID?</h1><form method="post" action="/end-session">${hidden}<input type="hidden" name="confirm" value="1"><button class="btn btn-primary btn-block" type="submit">Sign out</button></form><a class="btn btn-block" href="/account">Cancel</a></div></section>`)));
+  return noStore(html(layout("Sign out", `<section class="card flush"><div class="card-body"><h1>Sign out of ${esc(instance())}?</h1><form method="post" action="/end-session">${hidden}<input type="hidden" name="confirm" value="1"><button class="btn btn-primary btn-block" type="submit">Sign out</button></form><a class="btn btn-block" href="/account">Cancel</a></div></section>`)));
 }
 
 async function endSession(req: Request, env: Env): Promise<Response> {

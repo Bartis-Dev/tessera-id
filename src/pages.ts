@@ -31,9 +31,18 @@ export function setInstanceHost(issuer: string): void {
   }
 }
 
+// The display name (RP_NAME); "Tessera ID" keeps the badge brand, any other name is plain text.
+const DEFAULT_NAME = "Tessera ID";
+let instanceName = DEFAULT_NAME;
+export function setInstanceName(name: string | undefined): void {
+  instanceName = name?.trim() || DEFAULT_NAME;
+}
+export const instance = (): string => instanceName;
+
 export function layout(title: string, body: string, user?: User, current?: "account" | "admin"): string {
   const host = instanceHost ? `<span class="host">${esc(instanceHost)}</span>` : "";
-  const brand = `<a class="brand" href="/" aria-label="Tessera ID">${LOGO_MINI_SVG}<span>Tessera<span class="brand-id">ID</span></span></a>`;
+  const label = instanceName === DEFAULT_NAME ? `Tessera<span class="brand-id">ID</span>` : esc(instanceName);
+  const brand = `<a class="brand" href="/" aria-label="${esc(instanceName)}">${LOGO_MINI_SVG}<span>${label}</span></a>`;
   const top = user
     ? `<header class="top">${brand}<nav class="top-nav" aria-label="Account">${host}<div class="top-links"><span class="who">${esc(user.first_name)}</span><a href="/account"${
         current === "account" ? ' aria-current="page"' : ""
@@ -46,7 +55,7 @@ export function layout(title: string, body: string, user?: User, current?: "acco
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} · Tessera ID</title>
+<title>${esc(title)} · ${esc(instanceName)}</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/hanken-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
@@ -92,7 +101,7 @@ async function requester(env: Env, ret: string): Promise<{ name: string; host: s
 async function signin(req: Request, env: Env): Promise<Response> {
   const ret = safeReturn(new URL(req.url).searchParams.get("return"));
   const app = await requester(env, ret);
-  const band = app ? `<p><b>${esc(app.name)}</b> asks you to sign in</p>` : `<p>Sign in to <b>Tessera ID</b></p>`;
+  const band = app ? `<p><b>${esc(app.name)}</b> asks you to sign in</p>` : `<p>Sign in to <b>${esc(instanceName)}</b></p>`;
   const rows = app
     ? `<dl class="data"><dt>Application</dt><dd>${esc(app.name)}</dd>${app.host ? `<dt>Returns to</dt><dd>${esc(app.host)}</dd>` : ""}${
         app.shares.length ? `<dt>Shares</dt><dd>${app.shares.map((t) => `<span class="tag">${t}</span>`).join("")}</dd>` : ""
