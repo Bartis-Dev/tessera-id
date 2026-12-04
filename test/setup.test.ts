@@ -7,7 +7,7 @@ import { seedUser } from "./fixtures";
 
 const env = rawEnv as unknown as Env;
 const O = "https://id.test";
-const TOKEN = "test-setup-token";
+const TOKEN = "test-setup-token-0123456789";
 const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
 const withToken = { ...env, SETUP_TOKEN: TOKEN } as Env;
 
@@ -50,11 +50,22 @@ it("shows the locked page without a token and refuses POST", async () => {
   expect(await count()).toBe(0);
 });
 
+it("treats a token shorter than 20 characters as unset", async () => {
+  const short = { ...env, SETUP_TOKEN: "  short-token  " } as Env;
+  const res = await get(short);
+  const text = await res.text();
+  expect(text).toContain("Setup is locked");
+  expect(text).toContain("at least 20 characters");
+  expect((await post({ ...good, token: "short-token" }, { env: short })).status).toBe(403);
+  expect(await count()).toBe(0);
+});
+
 it("shows the form when the token is set", async () => {
   const res = await get();
   expect(res.status).toBe(200);
   expect(res.headers.get("cache-control")).toBe("no-store");
   const text = await res.text();
+  expect(text).toContain('type="password" name="token"');
   for (const n of ["token", "username", "email", "first_name", "last_name"]) expect(text).toContain(`name="${n}"`);
 });
 
@@ -91,6 +102,17 @@ it("creates exactly one admin with a session and closes itself", async () => {
   expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<{ n: number }>())!.n).toBe(1);
   expect((await post({ ...good, username: "second" })).status).toBe(404);
   expect(await count()).toBe(1);
+});
+
+it("trims the submitted token", async () => {
+  expect((await post({ token: ` ${TOKEN} `, username: "root" })).status).toBe(303);
+});
+
+it("lets exactly one of two concurrent setups win", async () => {
+  const rs = await Promise.all([post({ token: TOKEN, username: "a" }), post({ token: TOKEN, username: "b" })]);
+  expect(rs.map((r) => r.status).sort()).toEqual([303, 404]);
+  expect(await count()).toBe(1);
+  expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<{ n: number }>())!.n).toBe(1);
 });
 
 it("does not leak a login link or session on the race loser", async () => {

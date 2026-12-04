@@ -1,3 +1,4 @@
+import { resolveName } from "./pages";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -94,7 +95,7 @@ async function registerOptions(req: Request, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare("SELECT id, transports FROM credentials WHERE user_id = ?1").bind(s.user.id).all<{ id: string; transports: string | null }>();
   if (results.length >= MAX_PASSKEYS) return json({ error: `You can have at most ${MAX_PASSKEYS} passkeys.` }, 400);
   const options = await generateRegistrationOptions({
-    rpName: env.RP_NAME,
+    rpName: resolveName(env.RP_NAME),
     rpID: env.RP_ID,
     userName: s.user.username,
     userID: enc.encode(s.user.id) as Uint8Array<ArrayBuffer>,

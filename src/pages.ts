@@ -34,8 +34,9 @@ export function setInstanceHost(issuer: string): void {
 // The display name (RP_NAME); "Tessera ID" keeps the badge brand, any other name is plain text.
 const DEFAULT_NAME = "Tessera ID";
 let instanceName = DEFAULT_NAME;
+export const resolveName = (name: string | undefined): string => name?.trim() || DEFAULT_NAME;
 export function setInstanceName(name: string | undefined): void {
-  instanceName = name?.trim() || DEFAULT_NAME;
+  instanceName = resolveName(name);
 }
 export const instance = (): string => instanceName;
 

@@ -34,6 +34,17 @@ async function login(auth: SoftAuthenticator, cookie?: string) {
   return { opts, response, res: await post("/webauthn/login/verify", { challengeId: opts.challengeId, response }, { cookie }) };
 }
 
+it("register options fall back to Tessera ID when RP_NAME is empty", async () => {
+  const { default: worker } = await import("../src/index");
+  const cookie = await createSession(env, U1, false);
+  const res = await worker.fetch(
+    new Request(O + "/webauthn/register/options", { method: "POST", headers: { "content-type": "application/json", origin: O, cookie: cookie.split(";")[0] }, body: "{}" }),
+    { ...env, RP_NAME: "  " } as Env,
+    { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
+  );
+  expect(((await res.json()) as any).options.rp.name).toBe("Tessera ID");
+});
+
 beforeEach(async () => {
   await env.DB.batch(["sessions", "webauthn_challenges", "credentials", "users"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
   await seed(U1);

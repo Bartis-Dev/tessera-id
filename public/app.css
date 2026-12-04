@@ -174,7 +174,7 @@ a.card:hover { border-color: var(--line-strong); background: var(--hover); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Inputs */
-input[type="text"], textarea, select {
+input[type="text"], input[type="password"], textarea, select {
   min-height: 40px;
   padding: 0 var(--s3);
   font: inherit;
@@ -185,10 +185,10 @@ input[type="text"], textarea, select {
   transition: border-color 0.15s, background-color 0.15s;
 }
 textarea { padding: var(--s2) var(--s3); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; }
-input[type="text"]::placeholder { color: var(--muted); opacity: 1; }
-input[type="text"]:hover, textarea:hover, select:hover { border-color: var(--muted); }
-input[type="text"]:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--act); outline-offset: 3px; border-color: var(--act); }
-input[type="text"]:disabled, textarea:disabled, select:disabled { opacity: 0.5; cursor: not-allowed; }
+input[type="text"]::placeholder, input[type="password"]::placeholder { color: var(--muted); opacity: 1; }
+input[type="text"]:hover, input[type="password"]:hover, textarea:hover, select:hover { border-color: var(--muted); }
+input[type="text"]:focus-visible, input[type="password"]:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--act); outline-offset: 3px; border-color: var(--act); }
+input[type="text"]:disabled, input[type="password"]:disabled, textarea:disabled, select:disabled { opacity: 0.5; cursor: not-allowed; }
 input[readonly] { color: var(--muted); }
 
 input[type="checkbox"] {
@@ -263,7 +263,7 @@ form.inline { display: flex; align-items: center; gap: var(--s2); flex-wrap: wra
 .stats .card { margin-top: 0; }
 .stat { font: 600 2rem/1.1 var(--font); margin: 0 0 var(--s1); }
 form.stack { display: grid; gap: var(--s3); max-width: 520px; margin: 0 0 var(--s4); }
-form.stack input[type="text"], form.stack textarea, form.stack select { width: 100%; }
+form.stack input[type="text"], form.stack input[type="password"], form.stack textarea, form.stack select { width: 100%; }
 form.stack .btn { justify-self: start; }
 .field { display: grid; gap: var(--s1); font-size: 0.875rem; color: var(--muted); }
 .checks { display: grid; gap: var(--s2); }
